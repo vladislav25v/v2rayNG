@@ -5,9 +5,9 @@ import android.os.Build
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
-import com.v2ray.ang.handler.V2RayServiceManager
 import com.v2ray.ang.util.JsonUtil
 import java.time.Instant
 import java.util.UUID
@@ -89,7 +89,7 @@ class DiagnosticsOrchestrator(
         val configInfo = environmentChecker.buildConfigInfo()
 
         onStageChanged(DiagnosticsStage.CHECKING_ENVIRONMENT)
-        if (V2RayServiceManager.isRunning()) {
+        if (CoreServiceManager.isRunning()) {
             return DiagnosticsPreparationResult.Completed(
                 finalizeRun(
                     mode = DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS,
@@ -202,7 +202,7 @@ class DiagnosticsOrchestrator(
         awaitVpnStart: suspend () -> DiagnosticsVpnStartResult
     ): DiagnosticsRunArtifacts {
         onStageChanged(DiagnosticsStage.STARTING_VPN)
-        V2RayServiceManager.startVService(context)
+        CoreServiceManager.startVService(context)
 
         return when (awaitVpnStart()) {
             DiagnosticsVpnStartResult.CONNECTED -> {
@@ -380,6 +380,6 @@ class DiagnosticsOrchestrator(
     }
 
     private fun isVpnConsideredActive(isVpnRunningHint: Boolean): Boolean {
-        return isVpnRunningHint || V2RayServiceManager.isRunning() || environmentChecker.isVpnTransportActive()
+        return isVpnRunningHint || CoreServiceManager.isRunning() || environmentChecker.isVpnTransportActive()
     }
 }
