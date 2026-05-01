@@ -1,13 +1,17 @@
 package com.v2ray.ang.ui
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.res.ColorStateList
 import android.net.Uri
 import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -23,6 +27,9 @@ import com.google.android.material.tabs.TabLayoutMediator
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.databinding.ActivityMainBinding
+import com.v2ray.ang.diagnostics.DiagnosticsMode
+import com.v2ray.ang.diagnostics.DiagnosticsUiEffect
+import com.v2ray.ang.diagnostics.DiagnosticsUiState
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.PermissionType
 import com.v2ray.ang.extension.toast
@@ -33,6 +40,7 @@ import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SubscriptionUpdater
 import com.v2ray.ang.core.CoreServiceManager
+import com.v2ray.ang.ui.tv.MainScreenTvFocusController
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import com.v2ray.ang.viewmodel.MainViewModel
@@ -49,10 +57,20 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
     val mainViewModel: MainViewModel by viewModels()
     private lateinit var groupPagerAdapter: GroupPagerAdapter
     private var tabMediator: TabLayoutMediator? = null
+    private lateinit var tvFocusController: MainScreenTvFocusController
+    private var diagnosticsVpnPermissionPending = false
 
     private val requestVpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK) {
-            startV2Ray()
+            if (diagnosticsVpnPermissionPending) {
+                diagnosticsVpnPermissionPending = false
+                mainViewModel.onDiagnosticsVpnPermissionGranted()
+            } else {
+                startV2Ray()
+            }
+        } else if (diagnosticsVpnPermissionPending) {
+            diagnosticsVpnPermissionPending = false
+            mainViewModel.onDiagnosticsVpnPermissionDenied()
         }
     }
     private val requestActivityLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -69,6 +87,18 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
         setupToolbar(binding.toolbar, false, getString(R.string.title_server))
+        tvFocusController = MainScreenTvFocusController(
+            drawerLayout = binding.drawerLayout,
+            navView = binding.navView,
+            toolbar = binding.toolbar,
+            tabGroup = binding.tabGroup,
+            viewPager = binding.viewPager,
+            fabWrapper = binding.fabWrapper,
+            progressBar = binding.progressBar,
+            toolbarFocusBackgroundResId = R.drawable.tv_focusable_item_bg,
+            focusCurrentServerList = ::focusCurrentServerList
+        )
+        tvFocusController.attach()
 
         // setup viewpager and tablayout
         groupPagerAdapter = GroupPagerAdapter(this, emptyList())
@@ -95,7 +125,24 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
         })
 
         binding.fab.setOnClickListener { handleFabAction() }
+        binding.fabWrapper.setOnClickListener { handleFabAction() }
         binding.layoutTest.setOnClickListener { handleLayoutTestClick() }
+        binding.btnDiagnosticsAfterVpn.setOnClickListener {
+            mainViewModel.startDiagnostics(DiagnosticsMode.POST_VPN)
+        }
+        binding.btnDiagnosticsFull.setOnClickListener {
+            mainViewModel.startDiagnostics(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS)
+        }
+        binding.btnDiagnosticsCopy.setOnClickListener {
+            val reportJson = mainViewModel.diagnosticsState.value?.reportJson
+            if (!reportJson.isNullOrBlank()) {
+                Utils.setClipboard(this, reportJson)
+                toast(R.string.diagnostics_toast_report_copied)
+            }
+        }
+        binding.btnDiagnosticsSend.setOnClickListener {
+            toast(R.string.diagnostics_toast_send_stub)
+        }
 
         setupGroupTab()
         setupViewModel()
@@ -104,12 +151,47 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
 
         checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {
         }
+
+        val isTvDevice = isTvDevice()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            binding.fabWrapper.isFocusedByDefault = isTvDevice
+        }
+        if (isTvDevice) {
+            binding.fabWrapper.post {
+                binding.fabWrapper.requestFocus()
+            }
+        }
+
+        binding.fabWrapper.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP && event.action == KeyEvent.ACTION_DOWN) {
+                val hasVisibleTabs = binding.tabGroup.isVisible &&
+                    ::groupPagerAdapter.isInitialized && groupPagerAdapter.itemCount > 1
+                return@setOnKeyListener tvFocusController.handleFabNavigateUp(hasVisibleTabs)
+            }
+            false
+        }
     }
 
     private fun setupViewModel() {
         mainViewModel.updateTestResultAction.observe(this) { setTestState(it) }
         mainViewModel.isRunning.observe(this) { isRunning ->
             applyRunningState(false, isRunning)
+        }
+        mainViewModel.diagnosticsState.observe(this) { state ->
+            renderDiagnosticsState(state)
+        }
+        mainViewModel.diagnosticsEffect.observe(this) { effect ->
+            when (effect) {
+                DiagnosticsUiEffect.RequestFullModeVpnPermission -> {
+                    requestVpnPermissionForDiagnostics()
+                    mainViewModel.consumeDiagnosticsEffect()
+                }
+
+                null -> Unit
+            }
+        }
+        mainViewModel.updateListAction.observe(this) {
+            setupFocusNavigation(groupPagerAdapter.groups)
         }
         mainViewModel.startListenBroadcast()
         mainViewModel.initAssets(assets)
@@ -130,7 +212,23 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
         val targetIndex = groups.indexOfFirst { it.id == mainViewModel.subscriptionId }.takeIf { it >= 0 } ?: (groups.size - 1)
         binding.viewPager.setCurrentItem(targetIndex, false)
 
+        val hasServers = mainViewModel.serversCache.isNotEmpty()
         binding.tabGroup.isVisible = groups.size > 1
+        binding.viewPager.isFocusable = hasServers
+
+        setupFocusNavigation(groups)
+    }
+
+    private fun setupFocusNavigation(groups: List<*>) {
+        val hasServers = mainViewModel.serversCache.isNotEmpty()
+        val hasTabs = hasServers && groups.size > 1
+        tvFocusController.configureContentFocus(hasServers, hasTabs)
+    }
+
+    private fun focusCurrentServerList(): Boolean {
+        val itemId = groupPagerAdapter.getItemId(binding.viewPager.currentItem)
+        val fragment = supportFragmentManager.findFragmentByTag("f$itemId") as? GroupServerFragment
+        return fragment?.focusFirstServer() == true
     }
 
     private fun handleFabAction() {
@@ -200,6 +298,29 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
             setTestState(getString(R.string.connection_not_connected))
             binding.layoutTest.isFocusable = false
         }
+        renderDiagnosticsState(mainViewModel.diagnosticsState.value ?: DiagnosticsUiState())
+    }
+
+    private fun requestVpnPermissionForDiagnostics() {
+        val intent = VpnService.prepare(this)
+        if (intent == null) {
+            diagnosticsVpnPermissionPending = false
+            mainViewModel.onDiagnosticsVpnPermissionGranted()
+        } else {
+            diagnosticsVpnPermissionPending = true
+            requestVpnPermission.launch(intent)
+        }
+    }
+
+    private fun renderDiagnosticsState(state: DiagnosticsUiState) {
+        binding.tvDiagnosticsState.text = state.stageMessage ?: state.humanMessage ?: getString(R.string.diagnostics_title)
+        binding.layoutDiagnosticsActions.isVisible = !state.isRunning && (state.canCopyReport || state.canSendReport)
+        binding.btnDiagnosticsCopy.isEnabled = state.canCopyReport
+        binding.btnDiagnosticsSend.isEnabled = state.canSendReport
+
+        val vpnRunning = mainViewModel.isRunning.value == true
+        binding.btnDiagnosticsAfterVpn.isEnabled = !state.isRunning && vpnRunning
+        binding.btnDiagnosticsFull.isEnabled = !state.isRunning && !vpnRunning
     }
 
     override fun onResume() {
@@ -229,6 +350,9 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
                 mainViewModel.filterConfig("")
                 false
             }
+        }
+        binding.toolbar.post {
+            setupFocusNavigation(groupPagerAdapter.groups)
         }
         return super.onCreateOptionsMenu(menu)
     }
@@ -617,6 +741,10 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (tvFocusController.handleDrawerHorizontalNavigation(keyCode, currentFocus)) {
+            return true
+        }
+
         if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_BUTTON_B) {
             moveTaskToBack(false)
             return true
@@ -645,7 +773,14 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
     }
 
     override fun onDestroy() {
+        tvFocusController.detach()
         tabMediator?.detach()
         super.onDestroy()
+    }
+
+    private fun isTvDevice(): Boolean {
+        val currentUiMode = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
+        return currentUiMode == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature("android.hardware.type.television")
     }
 }

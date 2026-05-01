@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.Toolbar
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.AppConfig.DEFAULT_PORT
 import com.v2ray.ang.AppConfig.PREF_ALLOW_INSECURE
@@ -29,6 +30,7 @@ import com.v2ray.ang.extension.toast
 import com.v2ray.ang.extension.toastSuccess
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.ui.tv.FormTvFocusBinder
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.Utils
 
@@ -256,6 +258,7 @@ class ServerActivity : BaseActivity() {
                         NetworkType.XHTTP.type -> View.VISIBLE
                         else -> View.GONE
                     }
+                updateTvFocusNavigation()
             }
 
             override fun onNothingSelected(parent: AdapterView<*>?) {
@@ -327,6 +330,7 @@ class ServerActivity : BaseActivity() {
                         ).forEach { it?.visibility = View.VISIBLE }
                     }
                 }
+                updateTvFocusNavigation()
             }
 
             override fun onNothingSelected(p0: AdapterView<*>?) {
@@ -338,6 +342,7 @@ class ServerActivity : BaseActivity() {
         } else {
             clearServer()
         }
+        updateTvFocusNavigation()
     }
 
     /**
@@ -670,6 +675,9 @@ class ServerActivity : BaseActivity() {
             delButton?.isVisible = false
         }
 
+        findViewById<View>(R.id.toolbar)?.post {
+            updateTvFocusNavigation()
+        }
         return super.onCreateOptionsMenu(menu)
     }
 
@@ -685,5 +693,49 @@ class ServerActivity : BaseActivity() {
         }
 
         else -> super.onOptionsItemSelected(item)
+    }
+
+    private fun updateTvFocusNavigation() {
+        FormTvFocusBinder.bind(findViewById<Toolbar>(R.id.toolbar), orderedFormViews())
+    }
+
+    private fun orderedFormViews(): List<View?> {
+        return listOf(
+            et_remarks,
+            et_address,
+            et_port,
+            et_id,
+            sp_flow,
+            et_security,
+            sp_security,
+            sp_network,
+            sp_header_type,
+            et_request_host,
+            et_path,
+            et_kcp_mtu,
+            et_kcp_tti,
+            et_extra,
+            et_fm,
+            sp_stream_security,
+            et_sni,
+            sp_stream_fingerprint,
+            sp_stream_alpn,
+            sp_allow_insecure,
+            et_public_key,
+            et_short_id,
+            et_spider_x,
+            et_mldsa65_verify,
+            et_ech_config_list,
+            et_pinned_ca256,
+            et_preshared_key,
+            et_reserved1,
+            et_local_address,
+            et_local_mtu,
+            et_obfs_password,
+            et_port_hop,
+            et_port_hop_interval,
+            et_bandwidth_down,
+            et_bandwidth_up
+        )
     }
 }

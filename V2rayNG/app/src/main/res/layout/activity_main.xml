@@ -18,7 +18,7 @@
             <androidx.appcompat.widget.Toolbar
                 android:id="@+id/toolbar"
                 android:layout_width="match_parent"
-                android:layout_height="?attr/actionBarSize" />
+                android:layout_height="?attr/actionBarSize"/>
 
         </com.google.android.material.appbar.AppBarLayout>
 
@@ -56,7 +56,7 @@
                         android:id="@+id/view_pager"
                         android:layout_width="match_parent"
                         android:layout_height="0dp"
-                        android:nextFocusRight="@+id/fab"
+                        android:nextFocusRight="@+id/fab_wrapper"
                         android:scrollbars="vertical"
                         android:layout_weight="1" />
 
@@ -68,7 +68,7 @@
                         android:contentDescription="@string/connection_test_pending"
                         android:focusable="true"
                         android:nextFocusLeft="@+id/view_pager"
-                        android:nextFocusRight="@+id/fab"
+                        android:nextFocusRight="@+id/fab_wrapper"
                         android:orientation="vertical">
 
                         <View
@@ -88,29 +88,104 @@
                             android:textAppearance="@style/TextAppearance.AppCompat.Small" />
 
                     </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/layout_diagnostics"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingBottom="@dimen/padding_spacing_dp8">
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="@color/divider_color_light" />
+
+                        <TextView
+                            android:id="@+id/tv_diagnostics_state"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="@dimen/padding_spacing_dp16"
+                            android:paddingTop="@dimen/padding_spacing_dp16"
+                            android:paddingEnd="@dimen/padding_spacing_dp16"
+                            android:text="@string/diagnostics_title"
+                            android:textAppearance="@style/TextAppearance.AppCompat.Small" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_diagnostics_after_vpn"
+                            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/padding_spacing_dp16"
+                            android:layout_marginTop="@dimen/padding_spacing_dp8"
+                            android:layout_marginEnd="@dimen/padding_spacing_dp16"
+                            android:text="@string/diagnostics_action_after_vpn" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_diagnostics_full"
+                            style="@style/Widget.MaterialComponents.Button"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/padding_spacing_dp16"
+                            android:layout_marginTop="@dimen/padding_spacing_dp8"
+                            android:layout_marginEnd="@dimen/padding_spacing_dp16"
+                            android:text="@string/diagnostics_action_full" />
+
+                        <LinearLayout
+                            android:id="@+id/layout_diagnostics_actions"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:paddingStart="@dimen/padding_spacing_dp16"
+                            android:paddingTop="@dimen/padding_spacing_dp8"
+                            android:paddingEnd="@dimen/padding_spacing_dp16"
+                            android:visibility="gone">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_diagnostics_copy"
+                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/diagnostics_action_copy_report" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_diagnostics_send"
+                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="@dimen/padding_spacing_dp8"
+                                android:layout_weight="1"
+                                android:text="@string/diagnostics_action_send_report" />
+                        </LinearLayout>
+                    </LinearLayout>
                 </LinearLayout>
 
                 <FrameLayout
+                    android:id="@+id/fab_wrapper"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="bottom|end"
-                    android:layout_marginBottom="-16dp"
-                    android:layout_marginEnd="@dimen/padding_spacing_dp16">
+                    android:layout_marginBottom="5dp"
+                    android:layout_marginEnd="@dimen/padding_spacing_dp4"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:background="@drawable/tv_focusable_item_bg"
+                    >
 
                     <com.google.android.material.floatingactionbutton.FloatingActionButton
                         android:id="@+id/fab"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_gravity="bottom|end"
-                        android:layout_marginBottom="@dimen/view_height_dp36"
                         android:clickable="true"
                         android:contentDescription="@string/tasker_start_service"
                         android:focusable="true"
                         android:nextFocusLeft="@+id/layout_test"
                         android:src="@drawable/ic_play_24dp"
+                        app:layout_anchorGravity="bottom|right|end"
                         app:tint="@color/colorWhite"
-                        app:useCompatPadding="true"
-                        app:layout_anchorGravity="bottom|right|end" />
+                        app:useCompatPadding="true" />
 
                 </FrameLayout>
             </androidx.coordinatorlayout.widget.CoordinatorLayout>

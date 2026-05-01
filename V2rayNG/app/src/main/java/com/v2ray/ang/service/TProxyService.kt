@@ -19,6 +19,14 @@ class TProxyService(
     private val restartCallback: () -> Unit
 ) : Tun2SocksControl {
     companion object {
+        private const val LIBRARY_NAME = "hev-socks5-tunnel"
+
+        @Volatile
+        private var libraryLoadAttempted = false
+
+        @Volatile
+        private var libraryAvailable = false
+
         @JvmStatic
         @Suppress("FunctionName")
         private external fun TProxyStartService(configPath: String, fd: Int)
@@ -31,8 +39,29 @@ class TProxyService(
         @Suppress("FunctionName")
         private external fun TProxyGetStats(): LongArray?
 
-        init {
-            System.loadLibrary("hev-socks5-tunnel")
+        fun isLibraryAvailable(): Boolean {
+            if (libraryLoadAttempted) {
+                return libraryAvailable
+            }
+
+            synchronized(this) {
+                if (libraryLoadAttempted) {
+                    return libraryAvailable
+                }
+
+                libraryAvailable = try {
+                    System.loadLibrary(LIBRARY_NAME)
+                    true
+                } catch (e: UnsatisfiedLinkError) {
+                    LogUtil.w(AppConfig.TAG, "HEV TUN library is unavailable", e)
+                    false
+                } catch (e: SecurityException) {
+                    LogUtil.w(AppConfig.TAG, "HEV TUN library cannot be loaded", e)
+                    false
+                }
+                libraryLoadAttempted = true
+                return libraryAvailable
+            }
         }
     }
 
@@ -40,6 +69,11 @@ class TProxyService(
      * Starts the tun2socks process with the appropriate parameters.
      */
     override fun startTun2Socks() {
+        if (!isLibraryAvailable()) {
+            LogUtil.e(AppConfig.TAG, "HEV TUN requested but native library is missing")
+            return
+        }
+
 //        LogUtil.i(AppConfig.TAG, "Starting HevSocks5Tunnel via JNI")
 
         val configContent = buildConfig()

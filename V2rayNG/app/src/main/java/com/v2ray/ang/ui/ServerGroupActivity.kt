@@ -4,8 +4,10 @@ import android.os.Bundle
 import android.text.TextUtils
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
 import android.widget.ArrayAdapter
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.Toolbar
 import com.v2ray.ang.R
 import com.v2ray.ang.databinding.ActivityServerGroupBinding
 import com.v2ray.ang.dto.ProfileItem
@@ -14,6 +16,7 @@ import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.extension.toast
 import com.v2ray.ang.extension.toastSuccess
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.ui.tv.FormTvFocusBinder
 import com.v2ray.ang.util.Utils
 
 class ServerGroupActivity : BaseActivity() {
@@ -43,6 +46,7 @@ class ServerGroupActivity : BaseActivity() {
         } else {
             clearServer()
         }
+        updateTvFocusNavigation()
     }
 
     /**
@@ -155,6 +159,9 @@ class ServerGroupActivity : BaseActivity() {
             delButton?.isVisible = false
         }
 
+        findViewById<View>(R.id.toolbar)?.post {
+            updateTvFocusNavigation()
+        }
         return super.onCreateOptionsMenu(menu)
     }
 
@@ -170,5 +177,17 @@ class ServerGroupActivity : BaseActivity() {
         }
 
         else -> super.onOptionsItemSelected(item)
+    }
+
+    private fun updateTvFocusNavigation() {
+        FormTvFocusBinder.bind(
+            findViewById<Toolbar>(R.id.toolbar),
+            listOf(
+                binding.etRemarks,
+                binding.spPolicyGroupType,
+                binding.spPolicyGroupSubId,
+                binding.etPolicyGroupFilter
+            )
+        )
     }
 }
