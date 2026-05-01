@@ -88,6 +88,77 @@
                             android:textAppearance="@style/TextAppearance.AppCompat.Small" />
 
                     </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/layout_diagnostics"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingBottom="@dimen/padding_spacing_dp8">
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="@color/divider_color_light" />
+
+                        <TextView
+                            android:id="@+id/tv_diagnostics_state"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="@dimen/padding_spacing_dp16"
+                            android:paddingTop="@dimen/padding_spacing_dp16"
+                            android:paddingEnd="@dimen/padding_spacing_dp16"
+                            android:text="@string/diagnostics_title"
+                            android:textAppearance="@style/TextAppearance.AppCompat.Small" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_diagnostics_after_vpn"
+                            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/padding_spacing_dp16"
+                            android:layout_marginTop="@dimen/padding_spacing_dp8"
+                            android:layout_marginEnd="@dimen/padding_spacing_dp16"
+                            android:text="@string/diagnostics_action_after_vpn" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_diagnostics_full"
+                            style="@style/Widget.MaterialComponents.Button"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/padding_spacing_dp16"
+                            android:layout_marginTop="@dimen/padding_spacing_dp8"
+                            android:layout_marginEnd="@dimen/padding_spacing_dp16"
+                            android:text="@string/diagnostics_action_full" />
+
+                        <LinearLayout
+                            android:id="@+id/layout_diagnostics_actions"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:paddingStart="@dimen/padding_spacing_dp16"
+                            android:paddingTop="@dimen/padding_spacing_dp8"
+                            android:paddingEnd="@dimen/padding_spacing_dp16"
+                            android:visibility="gone">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_diagnostics_copy"
+                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/diagnostics_action_copy_report" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_diagnostics_send"
+                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="@dimen/padding_spacing_dp8"
+                                android:layout_weight="1"
+                                android:text="@string/diagnostics_action_send_report" />
+                        </LinearLayout>
+                    </LinearLayout>
                 </LinearLayout>
 
                 <FrameLayout

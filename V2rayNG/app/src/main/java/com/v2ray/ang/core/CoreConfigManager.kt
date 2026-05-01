@@ -538,10 +538,29 @@ object CoreConfigManager {
             // Replace specific geoip rules with ext versions
             rule.ip?.let { ipList ->
                 val updatedIpList = ArrayList<String>()
+                val geoIpOnlyCnPrivateFile = java.io.File(
+                    Utils.userAssetPath(context),
+                    AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT
+                )
+                val hasGeoIpOnlyCnPrivate = geoIpOnlyCnPrivateFile.exists()
                 ipList.forEach { ip ->
                     when (ip) {
-                        AppConfig.GEOIP_CN -> updatedIpList.add("ext:${AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT}:cn")
-                        AppConfig.GEOIP_PRIVATE -> updatedIpList.add("ext:${AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT}:private")
+                        AppConfig.GEOIP_CN -> {
+                            if (hasGeoIpOnlyCnPrivate) {
+                                updatedIpList.add("ext:${AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT}:cn")
+                            } else {
+                                updatedIpList.add(ip)
+                            }
+                        }
+
+                        AppConfig.GEOIP_PRIVATE -> {
+                            if (hasGeoIpOnlyCnPrivate) {
+                                updatedIpList.add("ext:${AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT}:private")
+                            } else {
+                                updatedIpList.add(ip)
+                            }
+                        }
+
                         else -> updatedIpList.add(ip)
                     }
                 }

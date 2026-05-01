@@ -13,6 +13,14 @@ import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.AngApplication
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.diagnostics.DiagnosticsMode
+import com.v2ray.ang.diagnostics.DiagnosticsOrchestrator
+import com.v2ray.ang.diagnostics.DiagnosticsPendingFullMode
+import com.v2ray.ang.diagnostics.DiagnosticsPreparationResult
+import com.v2ray.ang.diagnostics.DiagnosticsStage
+import com.v2ray.ang.diagnostics.DiagnosticsUiEffect
+import com.v2ray.ang.diagnostics.DiagnosticsUiState
+import com.v2ray.ang.diagnostics.DiagnosticsVpnStartResult
 import com.v2ray.ang.dto.GroupMapItem
 import com.v2ray.ang.dto.ServersCache
 import com.v2ray.ang.dto.SubscriptionCache
@@ -33,7 +41,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import java.util.Collections
 import java.util.regex.PatternSyntaxException
@@ -46,7 +57,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val isRunning by lazy { MutableLiveData<Boolean>() }
     val updateListAction by lazy { MutableLiveData<Int>() }
     val updateTestResultAction by lazy { MutableLiveData<String>() }
+    val diagnosticsState by lazy { MutableLiveData(DiagnosticsUiState()) }
+    val diagnosticsEffect by lazy { MutableLiveData<DiagnosticsUiEffect?>() }
     private val tcpingTestScope by lazy { CoroutineScope(Dispatchers.IO) }
+    private val diagnosticsOrchestrator by lazy { DiagnosticsOrchestrator(getApplication()) }
+    private val vpnStartEvents = MutableSharedFlow<DiagnosticsVpnStartResult>(extraBufferCapacity = 4)
+    private var pendingFullDiagnostics: DiagnosticsPendingFullMode? = null
 
     /**
      * Refer to the official documentation for [registerReceiver](https://developer.android.com/reference/androidx/core/content/ContextCompat#registerReceiver(android.content.Context,android.content.BroadcastReceiver,android.content.IntentFilter,int):
@@ -424,6 +440,121 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return config?.subscriptionId
     }
 
+    fun startDiagnostics(mode: DiagnosticsMode) {
+        if (diagnosticsState.value?.isRunning == true) {
+            return
+        }
+
+        viewModelScope.launch {
+            when (mode) {
+                DiagnosticsMode.POST_VPN -> runPostVpnDiagnostics()
+                DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS -> prepareFullDiagnostics()
+            }
+        }
+    }
+
+    fun onDiagnosticsVpnPermissionGranted() {
+        val pending = pendingFullDiagnostics ?: return
+        viewModelScope.launch {
+            val artifacts = diagnosticsOrchestrator.continueFullDiagnostics(
+                pending = pending,
+                onStageChanged = { postDiagnosticsStage(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS, it) },
+                awaitVpnStart = ::awaitVpnStartResult
+            )
+            pendingFullDiagnostics = null
+            diagnosticsEffect.postValue(null)
+            postDiagnosticsStage(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS, DiagnosticsStage.BUILDING_REPORT)
+            publishDiagnosticsResult(artifacts)
+        }
+    }
+
+    fun onDiagnosticsVpnPermissionDenied() {
+        val pending = pendingFullDiagnostics ?: return
+        pendingFullDiagnostics = null
+        diagnosticsEffect.postValue(null)
+        postDiagnosticsStage(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS, DiagnosticsStage.BUILDING_REPORT)
+        publishDiagnosticsResult(diagnosticsOrchestrator.failFullDiagnosticsBecausePermissionDenied(pending))
+    }
+
+    fun consumeDiagnosticsEffect() {
+        diagnosticsEffect.value = null
+    }
+
+    private suspend fun runPostVpnDiagnostics() {
+        val artifacts = diagnosticsOrchestrator.runPostVpnDiagnostics(
+            isVpnRunningHint = isRunning.value == true,
+            onStageChanged = { postDiagnosticsStage(DiagnosticsMode.POST_VPN, it) }
+        )
+        postDiagnosticsStage(DiagnosticsMode.POST_VPN, DiagnosticsStage.BUILDING_REPORT)
+        publishDiagnosticsResult(artifacts)
+    }
+
+    private suspend fun prepareFullDiagnostics() {
+        when (val result = diagnosticsOrchestrator.prepareFullDiagnostics(
+            onStageChanged = { postDiagnosticsStage(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS, it) }
+        )) {
+            is DiagnosticsPreparationResult.Completed -> {
+                pendingFullDiagnostics = null
+                postDiagnosticsStage(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS, DiagnosticsStage.BUILDING_REPORT)
+                publishDiagnosticsResult(result.artifacts)
+            }
+
+            is DiagnosticsPreparationResult.Ready -> {
+                pendingFullDiagnostics = result.pending
+                postDiagnosticsStage(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS, DiagnosticsStage.STARTING_VPN)
+                diagnosticsEffect.postValue(DiagnosticsUiEffect.RequestFullModeVpnPermission)
+            }
+        }
+    }
+
+    private suspend fun awaitVpnStartResult(): DiagnosticsVpnStartResult {
+        return withTimeoutOrNull(20_000L) {
+            vpnStartEvents.first()
+        } ?: DiagnosticsVpnStartResult.TIMEOUT
+    }
+
+    private fun postDiagnosticsStage(mode: DiagnosticsMode, stage: DiagnosticsStage) {
+        diagnosticsState.postValue(
+            DiagnosticsUiState(
+                isRunning = true,
+                mode = mode,
+                stage = stage,
+                stageMessage = getDiagnosticsStageMessage(stage)
+            )
+        )
+    }
+
+    private fun publishDiagnosticsResult(artifacts: com.v2ray.ang.diagnostics.DiagnosticsRunArtifacts) {
+        diagnosticsState.postValue(
+            DiagnosticsUiState(
+                isRunning = false,
+                mode = when (artifacts.report.mode) {
+                    DiagnosticsMode.POST_VPN.reportValue -> DiagnosticsMode.POST_VPN
+                    DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS.reportValue -> DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS
+                    else -> null
+                },
+                humanMessage = artifacts.humanMessage,
+                reportJson = artifacts.reportJson,
+                reportPath = artifacts.reportPath,
+                canCopyReport = artifacts.reportJson.isNotBlank(),
+                canSendReport = true,
+                success = artifacts.success,
+                errorCode = artifacts.errorCode
+            )
+        )
+    }
+
+    private fun getDiagnosticsStageMessage(stage: DiagnosticsStage): String {
+        val app = getApplication<AngApplication>()
+        return when (stage) {
+            DiagnosticsStage.CHECKING_ENVIRONMENT -> app.getString(R.string.diagnostics_stage_checking_network)
+            DiagnosticsStage.CHECKING_BEFORE_VPN -> app.getString(R.string.diagnostics_stage_checking_before_vpn)
+            DiagnosticsStage.STARTING_VPN -> app.getString(R.string.diagnostics_stage_starting_vpn)
+            DiagnosticsStage.CHECKING_AFTER_VPN -> app.getString(R.string.diagnostics_stage_checking_after_vpn)
+            DiagnosticsStage.BUILDING_REPORT -> app.getString(R.string.diagnostics_stage_building_report)
+        }
+    }
+
     fun onTestsFinished() {
         viewModelScope.launch(Dispatchers.Default) {
             if (MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST)) {
@@ -454,11 +585,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 AppConfig.MSG_STATE_START_SUCCESS -> {
                     getApplication<AngApplication>().toastSuccess(R.string.toast_services_success)
                     isRunning.value = true
+                    vpnStartEvents.tryEmit(DiagnosticsVpnStartResult.CONNECTED)
                 }
 
                 AppConfig.MSG_STATE_START_FAILURE -> {
                     getApplication<AngApplication>().toastError(R.string.toast_services_failure)
                     isRunning.value = false
+                    vpnStartEvents.tryEmit(DiagnosticsVpnStartResult.START_FAILED)
                 }
 
                 AppConfig.MSG_STATE_STOP_SUCCESS -> {

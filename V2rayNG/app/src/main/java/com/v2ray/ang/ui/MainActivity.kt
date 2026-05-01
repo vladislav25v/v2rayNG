@@ -27,6 +27,9 @@ import com.google.android.material.tabs.TabLayoutMediator
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.databinding.ActivityMainBinding
+import com.v2ray.ang.diagnostics.DiagnosticsMode
+import com.v2ray.ang.diagnostics.DiagnosticsUiEffect
+import com.v2ray.ang.diagnostics.DiagnosticsUiState
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.PermissionType
 import com.v2ray.ang.extension.toast
@@ -55,10 +58,19 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
     private lateinit var groupPagerAdapter: GroupPagerAdapter
     private var tabMediator: TabLayoutMediator? = null
     private lateinit var tvFocusController: MainScreenTvFocusController
+    private var diagnosticsVpnPermissionPending = false
 
     private val requestVpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK) {
-            startV2Ray()
+            if (diagnosticsVpnPermissionPending) {
+                diagnosticsVpnPermissionPending = false
+                mainViewModel.onDiagnosticsVpnPermissionGranted()
+            } else {
+                startV2Ray()
+            }
+        } else if (diagnosticsVpnPermissionPending) {
+            diagnosticsVpnPermissionPending = false
+            mainViewModel.onDiagnosticsVpnPermissionDenied()
         }
     }
     private val requestActivityLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -115,6 +127,22 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
         binding.fab.setOnClickListener { handleFabAction() }
         binding.fabWrapper.setOnClickListener { handleFabAction() }
         binding.layoutTest.setOnClickListener { handleLayoutTestClick() }
+        binding.btnDiagnosticsAfterVpn.setOnClickListener {
+            mainViewModel.startDiagnostics(DiagnosticsMode.POST_VPN)
+        }
+        binding.btnDiagnosticsFull.setOnClickListener {
+            mainViewModel.startDiagnostics(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS)
+        }
+        binding.btnDiagnosticsCopy.setOnClickListener {
+            val reportJson = mainViewModel.diagnosticsState.value?.reportJson
+            if (!reportJson.isNullOrBlank()) {
+                Utils.setClipboard(this, reportJson)
+                toast(R.string.diagnostics_toast_report_copied)
+            }
+        }
+        binding.btnDiagnosticsSend.setOnClickListener {
+            toast(R.string.diagnostics_toast_send_stub)
+        }
 
         setupGroupTab()
         setupViewModel()
@@ -148,6 +176,19 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
         mainViewModel.updateTestResultAction.observe(this) { setTestState(it) }
         mainViewModel.isRunning.observe(this) { isRunning ->
             applyRunningState(false, isRunning)
+        }
+        mainViewModel.diagnosticsState.observe(this) { state ->
+            renderDiagnosticsState(state)
+        }
+        mainViewModel.diagnosticsEffect.observe(this) { effect ->
+            when (effect) {
+                DiagnosticsUiEffect.RequestFullModeVpnPermission -> {
+                    requestVpnPermissionForDiagnostics()
+                    mainViewModel.consumeDiagnosticsEffect()
+                }
+
+                null -> Unit
+            }
         }
         mainViewModel.updateListAction.observe(this) {
             setupFocusNavigation(groupPagerAdapter.groups)
@@ -257,6 +298,29 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
             setTestState(getString(R.string.connection_not_connected))
             binding.layoutTest.isFocusable = false
         }
+        renderDiagnosticsState(mainViewModel.diagnosticsState.value ?: DiagnosticsUiState())
+    }
+
+    private fun requestVpnPermissionForDiagnostics() {
+        val intent = VpnService.prepare(this)
+        if (intent == null) {
+            diagnosticsVpnPermissionPending = false
+            mainViewModel.onDiagnosticsVpnPermissionGranted()
+        } else {
+            diagnosticsVpnPermissionPending = true
+            requestVpnPermission.launch(intent)
+        }
+    }
+
+    private fun renderDiagnosticsState(state: DiagnosticsUiState) {
+        binding.tvDiagnosticsState.text = state.stageMessage ?: state.humanMessage ?: getString(R.string.diagnostics_title)
+        binding.layoutDiagnosticsActions.isVisible = !state.isRunning && (state.canCopyReport || state.canSendReport)
+        binding.btnDiagnosticsCopy.isEnabled = state.canCopyReport
+        binding.btnDiagnosticsSend.isEnabled = state.canSendReport
+
+        val vpnRunning = mainViewModel.isRunning.value == true
+        binding.btnDiagnosticsAfterVpn.isEnabled = !state.isRunning && vpnRunning
+        binding.btnDiagnosticsFull.isEnabled = !state.isRunning && !vpnRunning
     }
 
     override fun onResume() {
