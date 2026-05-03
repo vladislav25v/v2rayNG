@@ -2,12 +2,9 @@ package com.v2ray.ang.ui
 
 import android.content.Intent
 import android.content.res.Configuration
-import android.content.res.ColorStateList
 import android.net.Uri
-import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
-import android.util.Log
 import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
@@ -25,21 +22,27 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.navigation.NavigationView
 import com.google.android.material.tabs.TabLayoutMediator
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.databinding.ActivityMainBinding
-import com.v2ray.ang.diagnostics.DiagnosticsMode
-import com.v2ray.ang.diagnostics.DiagnosticsUiEffect
-import com.v2ray.ang.diagnostics.DiagnosticsUiState
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.PermissionType
 import com.v2ray.ang.extension.toast
 import com.v2ray.ang.extension.toastError
+import com.v2ray.ang.geodownloader.GeoDownloaderCoordinator
+import com.v2ray.ang.geodownloader.GeoFilesManager
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SubscriptionUpdater
 import com.v2ray.ang.core.CoreServiceManager
+import com.v2ray.ang.routing.RoutingMode
+import com.v2ray.ang.routing.RoutingModeManager
+import com.v2ray.ang.routing.RoutingModeApplyResult
+import com.v2ray.ang.ui.main.MainScreenEffect
+import com.v2ray.ang.ui.main.MainScreenTone
+import com.v2ray.ang.ui.main.MainScreenUiState
 import com.v2ray.ang.ui.tv.MainScreenTvFocusController
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
@@ -58,19 +61,12 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
     private lateinit var groupPagerAdapter: GroupPagerAdapter
     private var tabMediator: TabLayoutMediator? = null
     private lateinit var tvFocusController: MainScreenTvFocusController
-    private var diagnosticsVpnPermissionPending = false
 
     private val requestVpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK) {
-            if (diagnosticsVpnPermissionPending) {
-                diagnosticsVpnPermissionPending = false
-                mainViewModel.onDiagnosticsVpnPermissionGranted()
-            } else {
-                startV2Ray()
-            }
-        } else if (diagnosticsVpnPermissionPending) {
-            diagnosticsVpnPermissionPending = false
-            mainViewModel.onDiagnosticsVpnPermissionDenied()
+            mainViewModel.onPrimaryActionVpnPermissionGranted()
+        } else {
+            mainViewModel.onPrimaryActionVpnPermissionDenied()
         }
     }
     private val requestActivityLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -86,7 +82,7 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
-        setupToolbar(binding.toolbar, false, getString(R.string.title_server))
+        setupToolbar(binding.toolbar, false, getString(R.string.app_name))
         tvFocusController = MainScreenTvFocusController(
             drawerLayout = binding.drawerLayout,
             navView = binding.navView,
@@ -112,6 +108,7 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
         binding.drawerLayout.addDrawerListener(toggle)
         toggle.syncState()
         binding.navView.setNavigationItemSelectedListener(this)
+        refreshDrawerMenuState()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
@@ -124,29 +121,15 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
             }
         })
 
-        binding.fab.setOnClickListener { handleFabAction() }
-        binding.fabWrapper.setOnClickListener { handleFabAction() }
-        binding.layoutTest.setOnClickListener { handleLayoutTestClick() }
-        binding.btnDiagnosticsAfterVpn.setOnClickListener {
-            mainViewModel.startDiagnostics(DiagnosticsMode.POST_VPN)
-        }
-        binding.btnDiagnosticsFull.setOnClickListener {
-            mainViewModel.startDiagnostics(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS)
-        }
-        binding.btnDiagnosticsCopy.setOnClickListener {
-            val reportJson = mainViewModel.diagnosticsState.value?.reportJson
-            if (!reportJson.isNullOrBlank()) {
-                Utils.setClipboard(this, reportJson)
-                toast(R.string.diagnostics_toast_report_copied)
-            }
-        }
-        binding.btnDiagnosticsSend.setOnClickListener {
-            toast(R.string.diagnostics_toast_send_stub)
-        }
+        binding.btnMainAction.setOnClickListener { mainViewModel.onPrimaryActionClicked() }
+        binding.fabWrapper.setOnClickListener { mainViewModel.onPrimaryActionClicked() }
 
         setupGroupTab()
         setupViewModel()
         SubscriptionUpdater.sync()
+        GeoDownloaderCoordinator.sync(this)
+        GeoDownloaderCoordinator.ensureGeoFilesInBackground(this)
+        mainViewModel.refreshMainScreenWarnings()
         mainViewModel.reloadServerList()
 
         checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {
@@ -173,18 +156,19 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
     }
 
     private fun setupViewModel() {
-        mainViewModel.updateTestResultAction.observe(this) { setTestState(it) }
-        mainViewModel.isRunning.observe(this) { isRunning ->
-            applyRunningState(false, isRunning)
+        mainViewModel.mainScreenState.observe(this) { state ->
+            renderMainScreen(state)
         }
-        mainViewModel.diagnosticsState.observe(this) { state ->
-            renderDiagnosticsState(state)
-        }
-        mainViewModel.diagnosticsEffect.observe(this) { effect ->
+        mainViewModel.mainScreenEffect.observe(this) { effect ->
             when (effect) {
-                DiagnosticsUiEffect.RequestFullModeVpnPermission -> {
-                    requestVpnPermissionForDiagnostics()
-                    mainViewModel.consumeDiagnosticsEffect()
+                MainScreenEffect.RequestVpnPermissionForConnect -> {
+                    requestVpnPermissionForConnect()
+                    mainViewModel.consumeMainScreenEffect()
+                }
+
+                is MainScreenEffect.ShowConnectionCheckResultDialog -> {
+                    showConnectionCheckResultDialog(effect.message)
+                    mainViewModel.consumeMainScreenEffect()
                 }
 
                 null -> Unit
@@ -194,7 +178,6 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
             setupFocusNavigation(groupPagerAdapter.groups)
         }
         mainViewModel.startListenBroadcast()
-        mainViewModel.initAssets(assets)
     }
 
     private fun setupGroupTab() {
@@ -212,49 +195,21 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
         val targetIndex = groups.indexOfFirst { it.id == mainViewModel.subscriptionId }.takeIf { it >= 0 } ?: (groups.size - 1)
         binding.viewPager.setCurrentItem(targetIndex, false)
 
-        val hasServers = mainViewModel.serversCache.isNotEmpty()
-        binding.tabGroup.isVisible = groups.size > 1
-        binding.viewPager.isFocusable = hasServers
+        binding.tabGroup.isVisible = false
+        binding.viewPager.isVisible = false
+        binding.viewPager.isFocusable = false
 
         setupFocusNavigation(groups)
     }
 
     private fun setupFocusNavigation(groups: List<*>) {
-        val hasServers = mainViewModel.serversCache.isNotEmpty()
-        val hasTabs = hasServers && groups.size > 1
-        tvFocusController.configureContentFocus(hasServers, hasTabs)
+        tvFocusController.configureContentFocus(hasServers = false, hasTabs = false)
     }
 
     private fun focusCurrentServerList(): Boolean {
         val itemId = groupPagerAdapter.getItemId(binding.viewPager.currentItem)
         val fragment = supportFragmentManager.findFragmentByTag("f$itemId") as? GroupServerFragment
         return fragment?.focusFirstServer() == true
-    }
-
-    private fun handleFabAction() {
-        applyRunningState(isLoading = true, isRunning = false)
-
-        if (mainViewModel.isRunning.value == true) {
-            CoreServiceManager.stopVService(this)
-        } else if (SettingsManager.isVpnMode()) {
-            val intent = VpnService.prepare(this)
-            if (intent == null) {
-                startV2Ray()
-            } else {
-                requestVpnPermission.launch(intent)
-            }
-        } else {
-            startV2Ray()
-        }
-    }
-
-    private fun handleLayoutTestClick() {
-        if (mainViewModel.isRunning.value == true) {
-            setTestState(getString(R.string.connection_test_testing))
-            mainViewModel.testCurrentServerRealPing()
-        } else {
-            // service not running: keep existing no-op (could show a message if desired)
-        }
     }
 
     private fun startV2Ray() {
@@ -275,56 +230,46 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
         }
     }
 
-    private fun setTestState(content: String?) {
-        binding.tvTestState.text = content
-    }
-
-    private fun applyRunningState(isLoading: Boolean, isRunning: Boolean) {
-        if (isLoading) {
-            binding.fab.setImageResource(R.drawable.ic_fab_check)
-            return
-        }
-
-        if (isRunning) {
-            binding.fab.setImageResource(R.drawable.ic_stop_24dp)
-            binding.fab.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.color_fab_active))
-            binding.fab.contentDescription = getString(R.string.action_stop_service)
-            setTestState(getString(R.string.connection_connected))
-            binding.layoutTest.isFocusable = true
-        } else {
-            binding.fab.setImageResource(R.drawable.ic_play_24dp)
-            binding.fab.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.color_fab_inactive))
-            binding.fab.contentDescription = getString(R.string.tasker_start_service)
-            setTestState(getString(R.string.connection_not_connected))
-            binding.layoutTest.isFocusable = false
-        }
-        renderDiagnosticsState(mainViewModel.diagnosticsState.value ?: DiagnosticsUiState())
-    }
-
-    private fun requestVpnPermissionForDiagnostics() {
-        val intent = VpnService.prepare(this)
+    private fun requestVpnPermissionForConnect() {
+        val intent = android.net.VpnService.prepare(this)
         if (intent == null) {
-            diagnosticsVpnPermissionPending = false
-            mainViewModel.onDiagnosticsVpnPermissionGranted()
+            mainViewModel.onPrimaryActionVpnPermissionGranted()
         } else {
-            diagnosticsVpnPermissionPending = true
             requestVpnPermission.launch(intent)
         }
     }
 
-    private fun renderDiagnosticsState(state: DiagnosticsUiState) {
-        binding.tvDiagnosticsState.text = state.stageMessage ?: state.humanMessage ?: getString(R.string.diagnostics_title)
-        binding.layoutDiagnosticsActions.isVisible = !state.isRunning && (state.canCopyReport || state.canSendReport)
-        binding.btnDiagnosticsCopy.isEnabled = state.canCopyReport
-        binding.btnDiagnosticsSend.isEnabled = state.canSendReport
+    private fun renderMainScreen(state: MainScreenUiState) {
+        binding.tvMainStatus.text = state.statusText
+        binding.tvMainPing.isVisible = !state.pingText.isNullOrBlank()
+        binding.tvMainPing.text = state.pingText
+        binding.tvSubscription.text = state.subscriptionText
+        binding.btnMainAction.text = state.primaryButtonText
+        binding.btnMainAction.isEnabled = state.isPrimaryButtonEnabled
+        binding.btnConnectionCheck.isVisible = false
+        binding.btnConnectionCheck.isEnabled = false
+        binding.statusCircleProgress.isVisible = state.isAnimating
+        binding.statusCircle.setBackgroundResource(
+            when (state.tone) {
+                MainScreenTone.OFFLINE -> R.drawable.bg_main_status_circle_offline
+                MainScreenTone.ACTIVE -> R.drawable.bg_main_status_circle_active
+                MainScreenTone.IN_PROGRESS -> R.drawable.bg_main_status_circle_progress
+            }
+        )
+    }
 
-        val vpnRunning = mainViewModel.isRunning.value == true
-        binding.btnDiagnosticsAfterVpn.isEnabled = !state.isRunning && vpnRunning
-        binding.btnDiagnosticsFull.isEnabled = !state.isRunning && !vpnRunning
+    private fun showConnectionCheckResultDialog(message: String) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.main_screen_connection_dialog_title)
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     override fun onResume() {
         super.onResume()
+        mainViewModel.refreshMainScreenWarnings()
+        refreshDrawerMenuState()
     }
 
     override fun onPause() {
@@ -332,29 +277,11 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.menu_main, menu)
-
-        val searchItem = menu.findItem(R.id.search_view)
-        if (searchItem != null) {
-            val searchView = searchItem.actionView as SearchView
-            searchView.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
-                override fun onQueryTextSubmit(query: String?): Boolean = false
-
-                override fun onQueryTextChange(newText: String?): Boolean {
-                    mainViewModel.filterConfig(newText.orEmpty())
-                    return false
-                }
-            })
-
-            searchView.setOnCloseListener {
-                mainViewModel.filterConfig("")
-                false
-            }
-        }
         binding.toolbar.post {
             setupFocusNavigation(groupPagerAdapter.groups)
         }
-        return super.onCreateOptionsMenu(menu)
+        refreshDrawerMenuState()
+        return true
     }
 
     override fun onOptionsItemSelected(item: MenuItem) = when (item.itemId) {
@@ -756,16 +683,19 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
     override fun onNavigationItemSelected(item: MenuItem): Boolean {
         // Handle navigation view item clicks here.
         when (item.itemId) {
-            R.id.sub_setting -> requestActivityLauncher.launch(Intent(this, SubSettingActivity::class.java))
             R.id.per_app_proxy_settings -> requestActivityLauncher.launch(Intent(this, PerAppProxyActivity::class.java))
-            R.id.routing_setting -> requestActivityLauncher.launch(Intent(this, RoutingSettingActivity::class.java))
-            R.id.user_asset_setting -> requestActivityLauncher.launch(Intent(this, UserAssetActivity::class.java))
-            R.id.settings -> requestActivityLauncher.launch(Intent(this, SettingsActivity::class.java))
-            R.id.promotion -> Utils.openUri(this, "${Utils.decode(AppConfig.APP_PROMOTION_URL)}?t=${System.currentTimeMillis()}")
-            R.id.logcat -> startActivity(Intent(this, LogcatActivity::class.java))
-            R.id.check_for_update -> startActivity(Intent(this, CheckUpdateActivity::class.java))
-            R.id.backup_restore -> requestActivityLauncher.launch(Intent(this, BackupActivity::class.java))
-            R.id.about -> startActivity(Intent(this, AboutActivity::class.java))
+            R.id.advanced_settings -> requestActivityLauncher.launch(Intent(this, SettingsActivity::class.java))
+            R.id.geo_files -> requestActivityLauncher.launch(Intent(this, UserAssetActivity::class.java))
+            R.id.diagnostics -> requestActivityLauncher.launch(Intent(this, DiagnosticsActivity::class.java))
+            R.id.routing_setting -> showRoutingModeSelector()
+            R.id.autostart_vpn -> showAutostartSelector()
+            R.id.check_for_update -> {
+                if (mainViewModel.isMockBackendConfigSupported()) {
+                    showMockBackendConfigSelector()
+                } else {
+                    toast(R.string.menu_update_stub)
+                }
+            }
         }
 
         binding.drawerLayout.closeDrawer(GravityCompat.START)
@@ -782,5 +712,122 @@ class MainActivity : HelperBaseActivity(), NavigationView.OnNavigationItemSelect
         val currentUiMode = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
         return currentUiMode == Configuration.UI_MODE_TYPE_TELEVISION ||
             packageManager.hasSystemFeature("android.hardware.type.television")
+    }
+
+    private fun showRoutingModeSelector() {
+        val modes = arrayOf(
+            RoutingMode.DISABLED,
+            RoutingMode.RU1,
+            RoutingMode.RU2,
+            RoutingMode.RU3
+        )
+        val labels = modes.map { mainViewModel.getCurrentRoutingModeLabelFor(it) }.toTypedArray()
+        val checkedItem = modes.indexOf(mainViewModel.getCurrentRoutingMode())
+        AlertDialog.Builder(this)
+            .setTitle(R.string.menu_routing_selector_title)
+            .setSingleChoiceItems(labels, checkedItem) { dialog, which ->
+                dialog.dismiss()
+                applyRoutingModeSelection(modes[which])
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun applyRoutingModeSelection(mode: RoutingMode) {
+        showLoading()
+        lifecycleScope.launch(Dispatchers.IO) {
+            if (RoutingModeManager.requiresGeoFiles(mode)) {
+                GeoDownloaderCoordinator.ensureGeoFiles(this@MainActivity)
+            }
+            val result = mainViewModel.applyRoutingMode(mode)
+            withContext(Dispatchers.Main) {
+                refreshDrawerMenuState()
+                if (result is RoutingModeApplyResult.Success && mainViewModel.isRunning.value == true) {
+                    restartV2Ray()
+                }
+                hideLoading()
+            }
+        }
+    }
+
+    private fun showAutostartSelector() {
+        val labels = arrayOf(
+            getString(R.string.menu_toggle_enabled),
+            getString(R.string.menu_toggle_disabled)
+        )
+        val checkedItem = if (mainViewModel.isVpnAutostartEnabled()) 0 else 1
+        AlertDialog.Builder(this)
+            .setTitle(R.string.menu_autostart_selector_title)
+            .setSingleChoiceItems(labels, checkedItem) { dialog, which ->
+                mainViewModel.setVpnAutostartEnabled(which == 0)
+                refreshDrawerMenuState()
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun refreshDrawerMenuState() {
+        val menu = binding.navView.menu
+        menu.findItem(R.id.check_for_update)?.title = if (mainViewModel.isMockBackendConfigSupported()) {
+            getString(R.string.menu_item_mock_backend_config)
+        } else {
+            getString(R.string.update_check_for_update)
+        }
+        menu.findItem(R.id.routing_setting)?.title = getString(
+            R.string.menu_subtitle_format,
+            getString(R.string.menu_item_routing),
+            mainViewModel.getCurrentRoutingModeLabel()
+        )
+        menu.findItem(R.id.geo_files)?.title = getString(
+            R.string.menu_subtitle_format,
+            getString(R.string.geo_files_screen_title),
+            getString(
+                if (GeoFilesManager.getStatus(this).hasAllFiles) {
+                    R.string.geo_files_status_available
+                } else {
+                    R.string.geo_files_status_missing
+                }
+            )
+        )
+        menu.findItem(R.id.autostart_vpn)?.title = getString(
+            R.string.menu_subtitle_format,
+            getString(R.string.menu_item_autostart_vpn),
+            mainViewModel.getAutostartLabel()
+        )
+        menu.findItem(R.id.version_placeholder)?.title = getString(
+            R.string.menu_subtitle_format,
+            getString(R.string.menu_item_version),
+            mainViewModel.getAppVersionLabel()
+        )
+    }
+
+    private fun showMockBackendConfigSelector() {
+        val mockConfigs = mainViewModel.listMockBackendConfigs()
+        if (mockConfigs.isEmpty()) {
+            toast(R.string.mock_backend_config_missing)
+            return
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.mock_backend_config_selector_title)
+            .setItems(mockConfigs.toTypedArray()) { dialog, which ->
+                val selectedFile = mockConfigs[which]
+                dialog.dismiss()
+                showLoading()
+                lifecycleScope.launch {
+                    val message = runCatching {
+                        mainViewModel.applyMockBackendConfig(selectedFile)
+                    }.getOrElse {
+                        getString(R.string.mock_backend_config_failed, selectedFile, it.message ?: getString(R.string.toast_failure))
+                    }
+                    setupGroupTab()
+                    refreshDrawerMenuState()
+                    hideLoading()
+                    toast(message)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 }

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="main_screen_action_connect">Подключить VPN</string>
+    <string name="main_screen_action_disconnect">Отключить</string>
+    <string name="main_screen_action_check_connection">Проверить соединение</string>
+
+    <string name="main_screen_status_disconnected">Отключено</string>
+    <string name="main_screen_status_checking_network">Проверка сети</string>
+    <string name="main_screen_status_starting_vpn">Запуск VPN</string>
+    <string name="main_screen_status_running">VPN запущен</string>
+    <string name="main_screen_status_start_failed">Не удалось запустить VPN</string>
+
+    <string name="main_screen_connection_available">Соединение установлено</string>
+    <string name="main_screen_connection_unavailable">Соединение отсутствует</string>
+    <string name="main_screen_status_checking_connection">Проверка соединения</string>
+    <string name="main_screen_ping_format">Пинг %1$s мс</string>
+
+    <string name="main_screen_connection_dialog_title">Проверка соединения</string>
+
+    <string name="main_screen_subscription_until">Подписка до %1$s</string>
+    <string name="main_screen_subscription_placeholder_date">31.12.2026</string>
+    <string name="main_screen_subscription_placeholder">Подписка до 31.12.2026</string>
+
+    <string name="menu_item_routing">Маршрутизация</string>
+    <string name="menu_item_autostart_vpn">Автозапуск VPN</string>
+    <string name="menu_item_advanced_settings">Продвинутые настройки</string>
+    <string name="menu_item_send_report">Отправить отчет</string>
+    <string name="menu_item_version">Версия приложения</string>
+    <string name="menu_toggle_enabled">Включено</string>
+    <string name="menu_toggle_disabled">Отключено</string>
+    <string name="menu_routing_mode_disabled">Отключено</string>
+    <string name="menu_routing_mode_ru1">RU-1</string>
+    <string name="menu_routing_mode_ru2">RU-2</string>
+    <string name="menu_routing_mode_ru3">RU-3</string>
+    <string name="menu_routing_selector_title">Маршрутизация</string>
+    <string name="menu_autostart_selector_title">Автозапуск VPN</string>
+    <string name="menu_version_placeholder_value">2.1.4</string>
+    <string name="menu_update_stub">Проверка обновлений будет добавлена позже</string>
+    <string name="menu_report_stub_ready">Отчет подготовлен к отправке</string>
+    <string name="menu_report_stub_missing">Нет сохраненного отчета для отправки</string>
+    <string name="menu_subtitle_format">%1$s\n%2$s</string>
+    <string name="routing_error_assets_missing">Отсутствуют файлы маршрутизации</string>
+    <string name="routing_error_rules_missing">Не найдены правила маршрутизации</string>
+</resources>

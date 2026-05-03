@@ -131,6 +131,14 @@
     <string name="msg_remark_is_duplicate">Название уже существует</string>
     <string name="asset_geo_files_sources">Источник геофайлов (необязательно)</string>
 
+    <string name="geo_files_status_available">Геофайлы загружены</string>
+    <string name="geo_files_status_missing">Геофайлы отсутствуют</string>
+    <string name="geo_files_action_download">Загрузить геофайлы</string>
+    <string name="geo_files_action_refresh">Обновить геофайлы</string>
+    <string name="geo_files_download_success">Обновлено %d геофайлов</string>
+    <string name="geo_files_download_failure">Не удалось обновить %d геофайлов</string>
+    <string name="geo_files_screen_title">Геофайлы</string>
+
     <!-- PerAppProxyActivity -->
     <string name="msg_dialog_progress">Загрузка…</string>
     <string name="menu_item_search">Поиск</string>

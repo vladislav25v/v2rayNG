@@ -110,7 +110,7 @@
             android:name=".ui.UserAssetActivity"
             android:exported="false" />
         <activity
-            android:name=".ui.UserAssetUrlActivity"
+            android:name=".ui.DiagnosticsActivity"
             android:exported="false" />
 
         <activity

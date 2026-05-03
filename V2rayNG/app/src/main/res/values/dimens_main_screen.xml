@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="main_screen_content_horizontal_padding">24dp</dimen>
+    <dimen name="main_screen_status_circle_size">240dp</dimen>
+    <dimen name="main_screen_status_circle_progress_padding">18dp</dimen>
+    <dimen name="main_screen_status_circle_progress_size">204dp</dimen>
+    <dimen name="main_screen_primary_button_height">56dp</dimen>
+    <dimen name="main_screen_secondary_button_height">52dp</dimen>
+    <dimen name="main_screen_primary_button_margin_top">28dp</dimen>
+</resources>

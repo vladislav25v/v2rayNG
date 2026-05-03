@@ -40,6 +40,10 @@ class DiagnosticsResourceChecker {
     ): DiagnosticsTestResult = withContext(Dispatchers.IO) {
         val startedAt = System.currentTimeMillis()
         val completed = withTimeoutOrNull(18_000L) {
+            if (useProxy) {
+                return@withTimeoutOrNull checkTargetViaProxy(target, stage, startedAt)
+            }
+
             val host = URI(target.url).host.orEmpty()
             val addresses = resolveAddresses(host)
             if (addresses.isNullOrEmpty()) {
@@ -59,7 +63,7 @@ class DiagnosticsResourceChecker {
             }
             val ipAddress = addresses.first().hostAddress.orEmpty()
 
-            val tcpOutcome = connectTcp(ipAddress)
+            val tcpOutcome = connectTcp(ipAddress, 443)
             if (!tcpOutcome.connected) {
                 return@withTimeoutOrNull buildResult(
                     target = target,
@@ -124,6 +128,61 @@ class DiagnosticsResourceChecker {
         )
     }
 
+    private suspend fun checkTargetViaProxy(
+        target: DiagnosticsTarget,
+        stage: String,
+        startedAt: Long
+    ): DiagnosticsTestResult {
+        val proxyPort = SettingsManager.getHttpPort()
+        if (proxyPort <= 0) {
+            return buildResult(
+                target = target,
+                stage = stage,
+                success = false,
+                dnsResolved = false,
+                tcpConnected = false,
+                tlsSucceeded = false,
+                latencyMs = null,
+                durationMs = System.currentTimeMillis() - startedAt,
+                httpStatus = null,
+                errorCode = DiagnosticsErrorCode.LOCAL_PROXY_DISABLED,
+                errorStage = "proxy"
+            )
+        }
+
+        val proxyOutcome = connectTcp(AppConfig.LOOPBACK, proxyPort)
+        if (!proxyOutcome.connected) {
+            return buildResult(
+                target = target,
+                stage = stage,
+                success = false,
+                dnsResolved = false,
+                tcpConnected = false,
+                tlsSucceeded = false,
+                latencyMs = null,
+                durationMs = System.currentTimeMillis() - startedAt,
+                httpStatus = null,
+                errorCode = proxyOutcome.errorCode,
+                errorStage = "proxy"
+            )
+        }
+
+        val httpOutcome = performHttpProbe(target, useProxy = true)
+        return buildResult(
+            target = target,
+            stage = stage,
+            success = httpOutcome.success,
+            dnsResolved = httpOutcome.success,
+            tcpConnected = true,
+            tlsSucceeded = httpOutcome.success,
+            latencyMs = httpOutcome.latencyMs,
+            durationMs = System.currentTimeMillis() - startedAt,
+            httpStatus = httpOutcome.httpStatus,
+            errorCode = httpOutcome.errorCode,
+            errorStage = httpOutcome.errorStage
+        )
+    }
+
     private fun resolveAddresses(host: String): List<InetAddress>? {
         val executor = Executors.newSingleThreadExecutor()
         return try {
@@ -140,11 +199,11 @@ class DiagnosticsResourceChecker {
         }
     }
 
-    private suspend fun connectTcp(ipAddress: String): SocketOutcome = withContext(Dispatchers.IO) {
+    private suspend fun connectTcp(host: String, port: Int): SocketOutcome = withContext(Dispatchers.IO) {
         val socket = Socket()
         return@withContext try {
             val completed = withTimeoutOrNull(5_000L) {
-                socket.connect(InetSocketAddress(ipAddress, 443), 5_000)
+                socket.connect(InetSocketAddress(host, port), 5_000)
                 true
             } == true
             if (!completed) {

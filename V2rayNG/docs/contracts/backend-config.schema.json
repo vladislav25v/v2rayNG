@@ -1,0 +1,760 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://v2rayng.local/contracts/backend-config.schema.json",
+  "title": "Backend Config V1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "schemaVersion",
+    "ui",
+    "servers",
+    "serverGroup",
+    "geo",
+    "settingsDefaults",
+    "settingsOverrides",
+    "feature"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "ui": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subscriptionExpiresAt",
+        "appVersionLabel"
+      ],
+      "properties": {
+        "subscriptionExpiresAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "appVersionLabel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      }
+    },
+    "servers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/serverItem"
+      }
+    },
+    "serverGroup": {
+      "$ref": "#/$defs/serverGroup"
+    },
+    "geo": {
+      "$ref": "#/$defs/geo"
+    },
+    "settingsDefaults": {
+      "$ref": "#/$defs/settingsDefaults"
+    },
+    "settingsOverrides": {
+      "$ref": "#/$defs/settingsOverrides"
+    },
+    "feature": {
+      "$ref": "#/$defs/feature"
+    }
+  },
+  "$defs": {
+    "serverItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "remarks",
+        "importFormat",
+        "payload",
+        "enabled"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "remarks": {
+          "type": "string",
+          "minLength": 1
+        },
+        "importFormat": {
+          "type": "string",
+          "enum": [
+            "xray_uri",
+            "xray_json"
+          ]
+        },
+        "payload": {
+          "type": "string",
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "serverGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "remarks",
+        "strategy",
+        "syncPolicy",
+        "createWhenCountAtLeast",
+        "enabled"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "remarks": {
+          "type": "string",
+          "minLength": 1
+        },
+        "strategy": {
+          "type": "string",
+          "enum": [
+            "least_ping"
+          ]
+        },
+        "syncPolicy": {
+          "type": "string",
+          "enum": [
+            "replace_all"
+          ]
+        },
+        "createWhenCountAtLeast": {
+          "type": "integer",
+          "enum": [
+            2
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "geo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourcePreset",
+        "sourceAddress",
+        "requiredFiles"
+      ],
+      "properties": {
+        "sourcePreset": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceAddress": {
+          "type": "string",
+          "format": "uri"
+        },
+        "requiredFiles": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]+$"
+          }
+        }
+      }
+    },
+    "feature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "simplifiedMainScreenEnabled",
+        "routingMenuEnabled",
+        "autostartMenuEnabled",
+        "manualConnectionCheckEnabled",
+        "reportUploadEnabled",
+        "updateCheckEnabled",
+        "subscriptionExpiryEnabled"
+      ],
+      "properties": {
+        "simplifiedMainScreenEnabled": {
+          "type": "boolean"
+        },
+        "routingMenuEnabled": {
+          "type": "boolean"
+        },
+        "autostartMenuEnabled": {
+          "type": "boolean"
+        },
+        "manualConnectionCheckEnabled": {
+          "type": "boolean"
+        },
+        "reportUploadEnabled": {
+          "type": "boolean"
+        },
+        "updateCheckEnabled": {
+          "type": "boolean"
+        },
+        "subscriptionExpiryEnabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "vpnBypassLanMode": {
+      "type": "string",
+      "enum": [
+        "follow_config",
+        "bypass",
+        "not_bypass"
+      ]
+    },
+    "vpnInterfaceAddressProfile": {
+      "type": "string",
+      "enum": [
+        "10.10.14.x",
+        "10.1.0.x",
+        "10.0.0.x",
+        "172.31.0.x",
+        "172.20.0.x",
+        "172.16.0.x",
+        "192.168.100.x"
+      ]
+    },
+    "hevTunLogLevel": {
+      "type": "string",
+      "enum": [
+        "error",
+        "warn",
+        "info",
+        "debug"
+      ]
+    },
+    "coreLogLevel": {
+      "type": "string",
+      "enum": [
+        "debug",
+        "info",
+        "warning",
+        "error",
+        "none"
+      ]
+    },
+    "outboundDomainResolveMethod": {
+      "type": "string",
+      "enum": [
+        "do_not_resolve",
+        "add_to_dns_hosts",
+        "replace_domain"
+      ]
+    },
+    "muxXudpQuic": {
+      "type": "string",
+      "enum": [
+        "reject",
+        "allow",
+        "skip"
+      ]
+    },
+    "fragmentPackets": {
+      "type": "string",
+      "enum": [
+        "tlshello",
+        "1-2",
+        "1-3",
+        "1-5"
+      ]
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "vpn",
+        "proxy_only"
+      ]
+    },
+    "dnsEndpointList": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "dnsHostsList": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[^\\s:]+:.+$"
+      }
+    },
+    "settingsDefaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "speedDisplayEnabled",
+        "ipv6Enabled",
+        "preferIpv6",
+        "localDnsEnabled",
+        "fakeDnsEnabled",
+        "appendHttpProxyToVpn",
+        "vpnDns",
+        "vpnBypassLanMode",
+        "vpnInterfaceAddressProfile",
+        "vpnMtu",
+        "hevTunEnabled",
+        "hevTunLogLevel",
+        "hevTunRwTimeout",
+        "sniffingEnabled",
+        "routeOnlyEnabled",
+        "allowInsecure",
+        "localProxyEnabled",
+        "dynamicLocalProxyPort",
+        "socksUdpEnabled",
+        "remoteDns",
+        "domesticDns",
+        "dnsHosts",
+        "coreLogLevel",
+        "outboundDomainResolveMethod",
+        "muxEnabled",
+        "muxTcpConcurrency",
+        "muxXudpConcurrency",
+        "muxXudpQuic",
+        "fragmentEnabled",
+        "fragmentLength",
+        "fragmentInterval",
+        "fragmentPackets",
+        "delayTestUrl",
+        "ipInfoUrl",
+        "mode"
+      ],
+      "properties": {
+        "speedDisplayEnabled": {
+          "type": "boolean"
+        },
+        "ipv6Enabled": {
+          "type": "boolean"
+        },
+        "preferIpv6": {
+          "type": "boolean"
+        },
+        "localDnsEnabled": {
+          "type": "boolean"
+        },
+        "fakeDnsEnabled": {
+          "type": "boolean"
+        },
+        "appendHttpProxyToVpn": {
+          "type": "boolean"
+        },
+        "vpnDns": {
+          "type": "string",
+          "minLength": 1
+        },
+        "vpnBypassLanMode": {
+          "$ref": "#/$defs/vpnBypassLanMode"
+        },
+        "vpnInterfaceAddressProfile": {
+          "$ref": "#/$defs/vpnInterfaceAddressProfile"
+        },
+        "vpnMtu": {
+          "type": "integer",
+          "minimum": 576
+        },
+        "hevTunEnabled": {
+          "type": "boolean"
+        },
+        "hevTunLogLevel": {
+          "$ref": "#/$defs/hevTunLogLevel"
+        },
+        "hevTunRwTimeout": {
+          "type": "string",
+          "pattern": "^\\d+,\\d+$"
+        },
+        "sniffingEnabled": {
+          "type": "boolean"
+        },
+        "routeOnlyEnabled": {
+          "type": "boolean"
+        },
+        "allowInsecure": {
+          "type": "boolean"
+        },
+        "localProxyEnabled": {
+          "type": "boolean"
+        },
+        "dynamicLocalProxyPort": {
+          "type": "boolean"
+        },
+        "socksUdpEnabled": {
+          "type": "boolean"
+        },
+        "remoteDns": {
+          "$ref": "#/$defs/dnsEndpointList"
+        },
+        "domesticDns": {
+          "$ref": "#/$defs/dnsEndpointList"
+        },
+        "dnsHosts": {
+          "$ref": "#/$defs/dnsHostsList"
+        },
+        "coreLogLevel": {
+          "$ref": "#/$defs/coreLogLevel"
+        },
+        "outboundDomainResolveMethod": {
+          "$ref": "#/$defs/outboundDomainResolveMethod"
+        },
+        "muxEnabled": {
+          "type": "boolean"
+        },
+        "muxTcpConcurrency": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "muxXudpConcurrency": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "muxXudpQuic": {
+          "$ref": "#/$defs/muxXudpQuic"
+        },
+        "fragmentEnabled": {
+          "type": "boolean"
+        },
+        "fragmentLength": {
+          "type": "string",
+          "pattern": "^\\d+-\\d+$"
+        },
+        "fragmentInterval": {
+          "type": "string",
+          "pattern": "^\\d+-\\d+$"
+        },
+        "fragmentPackets": {
+          "$ref": "#/$defs/fragmentPackets"
+        },
+        "delayTestUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "ipInfoUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "mode": {
+          "$ref": "#/$defs/mode"
+        }
+      }
+    },
+    "boolOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "locked"
+      ],
+      "properties": {
+        "value": {
+          "type": "boolean"
+        },
+        "locked": {
+          "type": "boolean"
+        }
+      }
+    },
+    "stringOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "locked"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1
+        },
+        "locked": {
+          "type": "boolean"
+        }
+      }
+    },
+    "intOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "locked"
+      ],
+      "properties": {
+        "value": {
+          "type": "integer"
+        },
+        "locked": {
+          "type": "boolean"
+        }
+      }
+    },
+    "dnsEndpointListOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "locked"
+      ],
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/dnsEndpointList"
+        },
+        "locked": {
+          "type": "boolean"
+        }
+      }
+    },
+    "dnsHostsListOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "locked"
+      ],
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/dnsHostsList"
+        },
+        "locked": {
+          "type": "boolean"
+        }
+      }
+    },
+    "settingsOverrides": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "speedDisplayEnabled": {
+          "$ref": "#/$defs/boolOverride"
+        },
+        "ipv6Enabled": {
+          "$ref": "#/$defs/boolOverride"
+        },
+        "preferIpv6": {
+          "$ref": "#/$defs/boolOverride"
+        },
+        "localDnsEnabled": {
+          "$ref": "#/$defs/boolOverride"
+        },
+        "fakeDnsEnabled": {
+          "$ref": "#/$defs/boolOverride"
+        },
+        "appendHttpProxyToVpn": {
+          "$ref": "#/$defs/boolOverride"
+        },
+        "vpnDns": {
+          "$ref": "#/$defs/stringOverride"
+        },
+        "vpnBypassLanMode": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "locked"
+          ],
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/vpnBypassLanMode"
+            },
+            "locked": {
+              "type": "boolean"
+            }
+          }
+        },
+        "vpnInterfaceAddressProfile": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "locked"
+          ],
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/vpnInterfaceAddressProfile"
+            },
+            "locked": {
+              "type": "boolean"
+            }
+          }
+        },
+        "vpnMtu": {
+          "$ref": "#/$defs/intOverride"
+        },
+        "hevTunEnabled": {
+          "$ref": "#/$defs/boolOverride"
+        },
+        "hevTunLogLevel": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "locked"
+          ],
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/hevTunLogLevel"
+            },
+            "locked": {
+              "type": "boolean"
+            }
+          }
+        },
+        "hevTunRwTimeout": {
+          "$ref": "#/$defs/stringOverride"
+        },
+        "sniffingEnabled": {
+          "$ref": "#/$defs/boolOverride"
+        },
+        "routeOnlyEnabled": {
+          "$ref": "#/$defs/boolOverride"
+        },
+        "allowInsecure": {
+          "$ref": "#/$defs/boolOverride"
+        },
+        "localProxyEnabled": {
+          "$ref": "#/$defs/boolOverride"
+        },
+        "dynamicLocalProxyPort": {
+          "$ref": "#/$defs/boolOverride"
+        },
+        "socksUdpEnabled": {
+          "$ref": "#/$defs/boolOverride"
+        },
+        "remoteDns": {
+          "$ref": "#/$defs/dnsEndpointListOverride"
+        },
+        "domesticDns": {
+          "$ref": "#/$defs/dnsEndpointListOverride"
+        },
+        "dnsHosts": {
+          "$ref": "#/$defs/dnsHostsListOverride"
+        },
+        "coreLogLevel": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "locked"
+          ],
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/coreLogLevel"
+            },
+            "locked": {
+              "type": "boolean"
+            }
+          }
+        },
+        "outboundDomainResolveMethod": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "locked"
+          ],
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/outboundDomainResolveMethod"
+            },
+            "locked": {
+              "type": "boolean"
+            }
+          }
+        },
+        "muxEnabled": {
+          "$ref": "#/$defs/boolOverride"
+        },
+        "muxTcpConcurrency": {
+          "$ref": "#/$defs/intOverride"
+        },
+        "muxXudpConcurrency": {
+          "$ref": "#/$defs/intOverride"
+        },
+        "muxXudpQuic": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "locked"
+          ],
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/muxXudpQuic"
+            },
+            "locked": {
+              "type": "boolean"
+            }
+          }
+        },
+        "fragmentEnabled": {
+          "$ref": "#/$defs/boolOverride"
+        },
+        "fragmentLength": {
+          "$ref": "#/$defs/stringOverride"
+        },
+        "fragmentInterval": {
+          "$ref": "#/$defs/stringOverride"
+        },
+        "fragmentPackets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "locked"
+          ],
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/fragmentPackets"
+            },
+            "locked": {
+              "type": "boolean"
+            }
+          }
+        },
+        "delayTestUrl": {
+          "$ref": "#/$defs/stringOverride"
+        },
+        "ipInfoUrl": {
+          "$ref": "#/$defs/stringOverride"
+        },
+        "mode": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "locked"
+          ],
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/mode"
+            },
+            "locked": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -3,6 +3,8 @@ package com.v2ray.ang.handler
 import com.tencent.mmkv.MMKV
 import com.v2ray.ang.AppConfig.DEFAULT_SUBSCRIPTION_ID
 import com.v2ray.ang.AppConfig.PREF_IS_BOOTED
+import com.v2ray.ang.AppConfig.PREF_LAST_MAIN_SCREEN_ERROR
+import com.v2ray.ang.AppConfig.PREF_ROUTING_MODE
 import com.v2ray.ang.AppConfig.PREF_ROUTING_RULESET
 import com.v2ray.ang.dto.AssetUrlCache
 import com.v2ray.ang.dto.AssetUrlItem
@@ -12,6 +14,9 @@ import com.v2ray.ang.dto.ServerAffiliationInfo
 import com.v2ray.ang.dto.SubscriptionCache
 import com.v2ray.ang.dto.SubscriptionItem
 import com.v2ray.ang.dto.WebDavConfig
+import com.v2ray.ang.settings.SettingRegistry
+import com.v2ray.ang.settings.SettingsLayerStore
+import com.v2ray.ang.settings.SettingsResolver
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.Utils
 
@@ -39,6 +44,7 @@ object MmkvManager {
     private val subStorage by lazy { MMKV.mmkvWithID(ID_SUB, MMKV.MULTI_PROCESS_MODE) }
     private val assetStorage by lazy { MMKV.mmkvWithID(ID_ASSET, MMKV.MULTI_PROCESS_MODE) }
     private val settingsStorage by lazy { MMKV.mmkvWithID(ID_SETTING, MMKV.MULTI_PROCESS_MODE) }
+    private val settingsLayerStore by lazy { SettingsLayerStore() }
 
     //endregion
 
@@ -536,6 +542,10 @@ object MmkvManager {
      * @return Whether the encoding was successful.
      */
     fun encodeSettings(key: String, value: String?): Boolean {
+        if (SettingRegistry.getString(key) != null) {
+            settingsLayerStore.writeUserString(key, value)
+            return true
+        }
         return settingsStorage.encode(key, value)
     }
 
@@ -547,7 +557,8 @@ object MmkvManager {
      * @return Whether the encoding was successful.
      */
     fun encodeSettings(key: String, value: Int): Boolean {
-        return settingsStorage.encode(key, value)
+        settingsLayerStore.writeUserInt(key, value)
+        return true
     }
 
     /**
@@ -558,7 +569,8 @@ object MmkvManager {
      * @return Whether the encoding was successful.
      */
     fun encodeSettings(key: String, value: Long): Boolean {
-        return settingsStorage.encode(key, value)
+        settingsLayerStore.writeUserLong(key, value)
+        return true
     }
 
     /**
@@ -569,7 +581,8 @@ object MmkvManager {
      * @return Whether the encoding was successful.
      */
     fun encodeSettings(key: String, value: Float): Boolean {
-        return settingsStorage.encode(key, value)
+        settingsLayerStore.writeUserFloat(key, value)
+        return true
     }
 
     /**
@@ -580,6 +593,10 @@ object MmkvManager {
      * @return Whether the encoding was successful.
      */
     fun encodeSettings(key: String, value: Boolean): Boolean {
+        if (SettingRegistry.getBoolean(key) != null) {
+            settingsLayerStore.writeUserBoolean(key, value)
+            return true
+        }
         return settingsStorage.encode(key, value)
     }
 
@@ -591,7 +608,8 @@ object MmkvManager {
      * @return Whether the encoding was successful.
      */
     fun encodeSettings(key: String, value: MutableSet<String>): Boolean {
-        return settingsStorage.encode(key, value)
+        settingsLayerStore.writeUserStringSet(key, value)
+        return true
     }
 
     /**
@@ -601,7 +619,7 @@ object MmkvManager {
      * @return The settings value.
      */
     fun decodeSettingsString(key: String): String? {
-        return settingsStorage.decodeString(key)
+        return SettingsResolver.resolveString(key).value
     }
 
     /**
@@ -612,7 +630,7 @@ object MmkvManager {
      * @return The settings value.
      */
     fun decodeSettingsString(key: String, defaultValue: String?): String? {
-        return settingsStorage.decodeString(key, defaultValue)
+        return SettingsResolver.resolveString(key, defaultValue).value
     }
 
     /**
@@ -623,7 +641,7 @@ object MmkvManager {
      * @return The settings value.
      */
     fun decodeSettingsInt(key: String, defaultValue: Int): Int {
-        return settingsStorage.decodeInt(key, defaultValue)
+        return settingsLayerStore.readUserInt(key, defaultValue)
     }
 
     /**
@@ -634,7 +652,7 @@ object MmkvManager {
      * @return The settings value.
      */
     fun decodeSettingsLong(key: String, defaultValue: Long): Long {
-        return settingsStorage.decodeLong(key, defaultValue)
+        return settingsLayerStore.readUserLong(key, defaultValue)
     }
 
     /**
@@ -645,7 +663,7 @@ object MmkvManager {
      * @return The settings value.
      */
     fun decodeSettingsFloat(key: String, defaultValue: Float): Float {
-        return settingsStorage.decodeFloat(key, defaultValue)
+        return settingsLayerStore.readUserFloat(key, defaultValue)
     }
 
     /**
@@ -655,7 +673,7 @@ object MmkvManager {
      * @return The settings value.
      */
     fun decodeSettingsBool(key: String): Boolean {
-        return settingsStorage.decodeBool(key, false)
+        return SettingsResolver.resolveBoolean(key, false).value
     }
 
     /**
@@ -666,7 +684,7 @@ object MmkvManager {
      * @return The settings value.
      */
     fun decodeSettingsBool(key: String, defaultValue: Boolean): Boolean {
-        return settingsStorage.decodeBool(key, defaultValue)
+        return SettingsResolver.resolveBoolean(key, defaultValue).value
     }
 
     /**
@@ -676,7 +694,11 @@ object MmkvManager {
      * @return The settings value.
      */
     fun decodeSettingsStringSet(key: String): MutableSet<String>? {
-        return settingsStorage.decodeStringSet(key)
+        return settingsLayerStore.readUserStringSet(key)
+    }
+
+    fun containsSettingKey(key: String): Boolean {
+        return settingsLayerStore.hasUserValue(key)
     }
 
 
@@ -696,6 +718,22 @@ object MmkvManager {
      */
     fun decodeStartOnBoot(): Boolean {
         return decodeSettingsBool(PREF_IS_BOOTED, false)
+    }
+
+    fun encodeRoutingMode(mode: String) {
+        encodeSettings(PREF_ROUTING_MODE, mode)
+    }
+
+    fun decodeRoutingMode(defaultValue: String): String {
+        return decodeSettingsString(PREF_ROUTING_MODE, defaultValue) ?: defaultValue
+    }
+
+    fun encodeLastMainScreenError(message: String?) {
+        encodeSettings(PREF_LAST_MAIN_SCREEN_ERROR, message ?: "")
+    }
+
+    fun decodeLastMainScreenError(): String? {
+        return decodeSettingsString(PREF_LAST_MAIN_SCREEN_ERROR)?.takeIf { it.isNotBlank() }
     }
 
     //endregion
