@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.tencent.mmkv.MMKV
 import com.v2ray.ang.AppConfig.ANG_PACKAGE
+import com.v2ray.ang.geodownloader.GeoDownloaderRepository
 import com.v2ray.ang.handler.SettingsManager
 
 class AngApplication : MultiDexApplication() {
@@ -39,6 +40,7 @@ class AngApplication : MultiDexApplication() {
 
         // Ensure critical preference defaults are present in MMKV early
         SettingsManager.initApp(this)
+        GeoDownloaderRepository().ensureDefaultSourceSelected()
         SettingsManager.setNightMode()
 
         es.dmoral.toasty.Toasty.Config.getInstance()
