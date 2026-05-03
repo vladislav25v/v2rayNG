@@ -131,6 +131,13 @@
     <string name="msg_file_not_found">File not found</string>
     <string name="msg_remark_is_duplicate">The remarks already exists</string>
     <string name="asset_geo_files_sources">Geo files source (optional)</string>
+    <string name="geo_files_status_available">Geo files loaded</string>
+    <string name="geo_files_status_missing">Geo files missing</string>
+    <string name="geo_files_action_download">Download geo files</string>
+    <string name="geo_files_action_refresh">Refresh geo files</string>
+    <string name="geo_files_download_success">Updated %d geo files</string>
+    <string name="geo_files_download_failure">Failed to update %d geo files</string>
+    <string name="geo_files_screen_title">Geo files</string>
 
     <!-- PerAppProxyActivity -->
     <string name="msg_dialog_progress">Loading</string>
@@ -309,7 +316,7 @@
     <string name="title_sub_update">Update subscription</string>
     <string name="title_ping_all_server">Tcping config</string>
     <string name="title_real_ping_all_server">Real delay config</string>
-    <string name="title_user_asset_setting">Asset files</string>
+    <string name="title_user_asset_setting">Geo files</string>
     <string name="title_sort_by_test_results">Sorting by test results</string>
     <string name="title_filter_config">Filter config</string>
     <string name="filter_config_all">All</string>
@@ -373,6 +380,8 @@
     <string name="diagnostics_stage_starting_vpn">Запуск VPN...</string>
     <string name="diagnostics_stage_checking_after_vpn">Проверка ресурсов после VPN...</string>
     <string name="diagnostics_stage_building_report">Формирование отчёта...</string>
+    <string name="diagnostics_result_node_switch_success">VPN подключён, выполнено переключение на рабочую ноду</string>
+    <string name="diagnostics_result_all_nodes_failed">Не удалось подключиться: все ноды недоступны</string>
     <string name="diagnostics_result_post_vpn_success">VPN подключён, проверка ресурсов завершилась успешно</string>
     <string name="diagnostics_result_full_success">VPN подключён, полная диагностика завершилась успешно</string>
     <string name="diagnostics_result_before_partial_failure">VPN подключён, но до запуска часть ресурсов была недоступна: %1$s</string>
@@ -386,6 +395,8 @@
     <string name="diagnostics_error_vpn_permission_denied">Разрешение на запуск VPN не выдано</string>
     <string name="diagnostics_error_no_selected_server">Сначала выберите конфигурацию для подключения</string>
     <string name="diagnostics_error_local_proxy_disabled">Для диагностики после VPN требуется включённый локальный прокси</string>
+    <string name="geo_files_error_missing">Отсутствуют geo-файлы</string>
+    <string name="geo_files_error_download_failed">Не удалось загрузить geo-файлы</string>
     <string name="diagnostics_error_dns_failure">%1$s недоступен на этапе DNS</string>
     <string name="diagnostics_error_tcp_failure">%1$s недоступен на этапе TCP</string>
     <string name="diagnostics_error_tls_failure">%1$s недоступен на этапе TLS</string>
@@ -395,7 +406,16 @@
     <string name="diagnostics_error_timeout">Превышено время ожидания при проверке %1$s</string>
     <string name="diagnostics_error_unreachable">%1$s недоступен</string>
     <string name="diagnostics_error_unknown">Диагностика завершилась с неизвестной ошибкой</string>
+    <string name="menu_item_mock_backend_config">Применить mock config</string>
+    <string name="mock_backend_config_selector_title">Выберите mock config</string>
+    <string name="mock_backend_config_missing">Mock config файлы не найдены</string>
+    <string name="mock_backend_config_applied">%1$s применён, версия %2$d</string>
+    <string name="mock_backend_config_skipped">%1$s уже применён, версия %2$d</string>
+    <string name="mock_backend_config_failed">Не удалось применить %1$s: %2$s</string>
     <string name="diagnostics_toast_report_copied">Отчёт скопирован</string>
+    <string name="diagnostics_toast_report_sent">Отчёт отправлен</string>
+    <string name="diagnostics_toast_report_queued">Отчёт сохранён в очередь на отправку</string>
+    <string name="diagnostics_send_unavailable">Нет данных для отправки</string>
     <string name="diagnostics_toast_send_stub">Отправка отчёта будет реализована позже</string>
 
     <string name="import_subscription_success">Subscription imported Successfully</string>

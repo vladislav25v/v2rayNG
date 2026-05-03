@@ -6,6 +6,11 @@ Add an independent network diagnostics module to v2rayNG that can be run manuall
 
 The module must not depend on low-level changes in `VPNService` or Xray unless a minimal integration point becomes strictly necessary.
 
+Node-health recovery and backend node reporting are documented separately in:
+
+- `docs/features/node-health-diagnostics.md`
+- `docs/contracts/node-health-report-v1.md`
+
 ## Non-Goals
 
 - Do not log personal user traffic.
@@ -38,8 +43,9 @@ Flow:
 3. Start v2rayNG VPN.
 4. Wait for connected, failure, or timeout.
 5. Run post-VPN checks.
-6. Build and save JSON report.
-7. Show normalized user result.
+6. Optionally run node iteration when balancer-based access fails completely.
+7. Build and save JSON report.
+8. Show normalized user result.
 
 ## User-Facing Rules
 
@@ -117,6 +123,8 @@ If no active base network is available:
 11. Show final user message and actions.
 
 VPN should remain enabled after full diagnostics completes.
+
+If node iteration finds a working concrete node, that node becomes the current selected server and remains active.
 
 ## Diagnostic Pipeline
 

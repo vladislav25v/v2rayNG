@@ -5,7 +5,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.res.AssetManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.MutableLiveData
@@ -13,14 +12,22 @@ import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.AngApplication
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.backendconfig.BackendConfigMockLoader
+import com.v2ray.ang.backendconfig.BackendConfigRepository
+import com.v2ray.ang.backendconfig.model.BackendConfigSyncStatus
+import com.v2ray.ang.backendconfig.storage.BackendConfigStateStore
+import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.diagnostics.DiagnosticsMode
 import com.v2ray.ang.diagnostics.DiagnosticsOrchestrator
 import com.v2ray.ang.diagnostics.DiagnosticsPendingFullMode
 import com.v2ray.ang.diagnostics.DiagnosticsPreparationResult
+import com.v2ray.ang.diagnostics.DiagnosticsRealDelay
+import com.v2ray.ang.diagnostics.DiagnosticsReportStore
 import com.v2ray.ang.diagnostics.DiagnosticsStage
 import com.v2ray.ang.diagnostics.DiagnosticsUiEffect
 import com.v2ray.ang.diagnostics.DiagnosticsUiState
 import com.v2ray.ang.diagnostics.DiagnosticsVpnStartResult
+import com.v2ray.ang.diagnostics.NodeHealthDiagnosticsRunner
 import com.v2ray.ang.dto.GroupMapItem
 import com.v2ray.ang.dto.ServersCache
 import com.v2ray.ang.dto.SubscriptionCache
@@ -34,6 +41,12 @@ import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SpeedtestManager
+import com.v2ray.ang.routing.RoutingMode
+import com.v2ray.ang.routing.RoutingModeApplyResult
+import com.v2ray.ang.routing.RoutingModeManager
+import com.v2ray.ang.ui.main.MainScreenEffect
+import com.v2ray.ang.ui.main.MainScreenTone
+import com.v2ray.ang.ui.main.MainScreenUiState
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.MessageUtil
 import com.v2ray.ang.util.Utils
@@ -41,6 +54,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -59,10 +73,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val updateTestResultAction by lazy { MutableLiveData<String>() }
     val diagnosticsState by lazy { MutableLiveData(DiagnosticsUiState()) }
     val diagnosticsEffect by lazy { MutableLiveData<DiagnosticsUiEffect?>() }
+    val mainScreenState by lazy { MutableLiveData<MainScreenUiState>() }
+    val mainScreenEffect by lazy { MutableLiveData<MainScreenEffect?>() }
     private val tcpingTestScope by lazy { CoroutineScope(Dispatchers.IO) }
     private val diagnosticsOrchestrator by lazy { DiagnosticsOrchestrator(getApplication()) }
+    private val nodeHealthRunner by lazy { NodeHealthDiagnosticsRunner(getApplication()) }
+    private val diagnosticsReportStore by lazy { DiagnosticsReportStore(getApplication()) }
+    private val backendConfigRepository by lazy { BackendConfigRepository() }
+    private val backendConfigStateStore by lazy { BackendConfigStateStore() }
+    private val backendConfigMockLoader by lazy { BackendConfigMockLoader(getApplication()) }
     private val vpnStartEvents = MutableSharedFlow<DiagnosticsVpnStartResult>(extraBufferCapacity = 4)
+    private val vpnStopEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    private val realDelayEvents = Channel<String>(Channel.BUFFERED)
     private var pendingFullDiagnostics: DiagnosticsPendingFullMode? = null
+    private var pendingConnectPrecheck: DiagnosticsPendingFullMode? = null
+    private var latestDiagnosticsUiState = DiagnosticsUiState()
+    private var launchErrorMessage: String? = null
+    private var statusOverrideMessage: String? = null
+    private var statusOverrideTone: MainScreenTone? = null
+    private var lastConnectionCheckSucceeded: Boolean? = null
+    private var lastPingText: String? = null
+    private var awaitingPingAfterConnectionCheck = false
 
     /**
      * Refer to the official documentation for [registerReceiver](https://developer.android.com/reference/androidx/core/content/ContextCompat#registerReceiver(android.content.Context,android.content.BroadcastReceiver,android.content.IntentFilter,int):
@@ -70,6 +101,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun startListenBroadcast() {
         isRunning.value = false
+        launchErrorMessage = MmkvManager.decodeLastMainScreenError()
+        refreshMainScreenWarnings()
+        publishMainScreenState()
         val mFilter = IntentFilter(AppConfig.BROADCAST_ACTION_ACTIVITY)
         ContextCompat.registerReceiver(getApplication(), mMsgReceiver, mFilter, Utils.receiverFlags())
         MessageUtil.sendMsg2Service(getApplication(), AppConfig.MSG_REGISTER_CLIENT, "")
@@ -408,16 +442,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 
     /**
-     * Initializes assets.
-     * @param assets The asset manager.
-     */
-    fun initAssets(assets: AssetManager) {
-        viewModelScope.launch(Dispatchers.Default) {
-            SettingsManager.initAssets(getApplication<AngApplication>(), assets)
-        }
-    }
-
-    /**
      * Filters the configuration by a keyword.
      * @param keyword The keyword to filter by.
      */
@@ -440,6 +464,282 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return config?.subscriptionId
     }
 
+    fun onPrimaryActionClicked() {
+        if (diagnosticsState.value?.isRunning == true) {
+            return
+        }
+
+        if (isRunning.value == true) {
+            clearConnectedStatus()
+            CoreServiceManager.stopVService(getApplication())
+            publishMainScreenState()
+            return
+        }
+
+        clearPersistedError()
+        lastConnectionCheckSucceeded = null
+        lastPingText = null
+        awaitingPingAfterConnectionCheck = false
+        publishMainScreenState()
+
+        viewModelScope.launch {
+            when (val result = diagnosticsOrchestrator.prepareFullDiagnostics(
+                onStageChanged = { postDiagnosticsStage(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS, it) }
+            )) {
+                is DiagnosticsPreparationResult.Completed -> {
+                    pendingConnectPrecheck = null
+                    publishDiagnosticsResult(result.artifacts)
+                    persistLaunchError(result.artifacts.humanMessage)
+                    publishMainScreenState()
+                }
+
+                is DiagnosticsPreparationResult.Ready -> {
+                    pendingConnectPrecheck = result.pending
+                    if (SettingsManager.isVpnMode()) {
+                        mainScreenEffect.postValue(MainScreenEffect.RequestVpnPermissionForConnect)
+                    } else {
+                        onPrimaryActionVpnPermissionGranted()
+                    }
+                }
+            }
+        }
+    }
+
+    fun onPrimaryActionVpnPermissionGranted() {
+        val pending = pendingConnectPrecheck ?: return
+        viewModelScope.launch {
+            postDiagnosticsStage(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS, DiagnosticsStage.STARTING_VPN)
+            clearPersistedError()
+            clearStatusOverride()
+            var artifacts = diagnosticsOrchestrator.continueFullDiagnostics(
+                pending = pending,
+                onStageChanged = { postDiagnosticsStage(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS, it) },
+                awaitVpnStart = ::awaitVpnStartResult
+            )
+            pendingConnectPrecheck = null
+
+            if (artifacts.report.vpn.finalState == com.v2ray.ang.diagnostics.DiagnosticsVpnState.CONNECTED.reportValue) {
+                val realDelay = measureRealDelayForReport()
+                artifacts = enrichArtifactsWithRealDelay(artifacts, realDelay)
+                val recovery = nodeHealthRunner.maybeRecover(
+                    artifacts = artifacts,
+                    initialRealDelay = artifacts.report.realDelay,
+                    autoUpload = true,
+                    onStageChanged = { postDiagnosticsStage(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS, it) },
+                    awaitVpnStart = ::awaitVpnStartResult,
+                    stopActiveVpn = ::stopActiveVpnAndAwait,
+                    measureRealDelay = ::measureRealDelayForReport
+                )
+                if (recovery != null) {
+                    artifacts = recovery.artifacts
+                }
+            }
+
+            postDiagnosticsStage(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS, DiagnosticsStage.BUILDING_REPORT)
+            publishDiagnosticsResult(artifacts)
+            if (isConnectionAvailable(artifacts)) {
+                clearPersistedError()
+                clearStatusOverride()
+                lastConnectionCheckSucceeded = true
+                awaitingPingAfterConnectionCheck = true
+                testCurrentServerRealPing()
+            } else {
+                persistLaunchError(artifacts.humanMessage)
+                clearStatusOverride()
+                lastConnectionCheckSucceeded = false
+                awaitingPingAfterConnectionCheck = false
+                lastPingText = null
+            }
+            publishMainScreenState()
+        }
+    }
+
+    fun onPrimaryActionVpnPermissionDenied() {
+        pendingConnectPrecheck = null
+        persistLaunchError(getApplication<AngApplication>().getString(R.string.diagnostics_error_vpn_permission_denied))
+        latestDiagnosticsUiState = DiagnosticsUiState()
+        diagnosticsState.postValue(latestDiagnosticsUiState)
+        publishMainScreenState()
+    }
+
+    fun onConnectionCheckRequested() {
+        if (diagnosticsState.value?.isRunning == true || isRunning.value != true) {
+            return
+        }
+
+        clearStatusOverride()
+        lastPingText = null
+        awaitingPingAfterConnectionCheck = false
+        publishMainScreenState()
+
+        viewModelScope.launch {
+            var artifacts = diagnosticsOrchestrator.runPostVpnDiagnostics(
+                isVpnRunningHint = isRunning.value == true,
+                onStageChanged = { postDiagnosticsStage(DiagnosticsMode.POST_VPN, it) }
+            )
+            val realDelay = measureRealDelayForReport()
+            artifacts = enrichArtifactsWithRealDelay(artifacts, realDelay)
+            val recovery = nodeHealthRunner.maybeRecover(
+                artifacts = artifacts,
+                initialRealDelay = artifacts.report.realDelay,
+                autoUpload = false,
+                onStageChanged = { postDiagnosticsStage(DiagnosticsMode.POST_VPN, it) },
+                awaitVpnStart = ::awaitVpnStartResult,
+                stopActiveVpn = ::stopActiveVpnAndAwait,
+                measureRealDelay = ::measureRealDelayForReport
+            )
+            if (recovery != null) {
+                artifacts = recovery.artifacts
+            }
+            postDiagnosticsStage(DiagnosticsMode.POST_VPN, DiagnosticsStage.BUILDING_REPORT)
+            publishDiagnosticsResult(artifacts)
+
+            val connectionAvailable = isConnectionAvailable(artifacts)
+            lastConnectionCheckSucceeded = connectionAvailable
+            if (connectionAvailable) {
+                awaitingPingAfterConnectionCheck = true
+                testCurrentServerRealPing()
+            } else {
+                awaitingPingAfterConnectionCheck = false
+                lastPingText = null
+            }
+
+            mainScreenEffect.postValue(
+                MainScreenEffect.ShowConnectionCheckResultDialog(
+                    if (connectionAvailable) {
+                        getApplication<AngApplication>().getString(R.string.main_screen_connection_available)
+                    } else {
+                        getApplication<AngApplication>().getString(R.string.main_screen_connection_unavailable)
+                    }
+                )
+            )
+            publishMainScreenState()
+        }
+    }
+
+    fun consumeMainScreenEffect() {
+        mainScreenEffect.value = null
+    }
+
+    fun getCurrentRoutingMode(): RoutingMode = RoutingModeManager.currentMode()
+
+    fun getCurrentRoutingModeLabel(): String {
+        return RoutingModeManager.displayName(getApplication(), getCurrentRoutingMode())
+    }
+
+    fun getCurrentRoutingModeLabelFor(mode: RoutingMode): String {
+        return RoutingModeManager.displayName(getApplication(), mode)
+    }
+
+    fun isVpnAutostartEnabled(): Boolean = MmkvManager.decodeStartOnBoot()
+
+    fun getAutostartLabel(): String {
+        val app = getApplication<AngApplication>()
+        return if (isVpnAutostartEnabled()) {
+            app.getString(R.string.menu_toggle_enabled)
+        } else {
+            app.getString(R.string.menu_toggle_disabled)
+        }
+    }
+
+    fun setVpnAutostartEnabled(enabled: Boolean) {
+        MmkvManager.encodeStartOnBoot(enabled)
+    }
+
+    fun getSubscriptionExpiryText(): String {
+        val app = getApplication<AngApplication>()
+        val backendUiState = backendConfigStateStore.getUiState()
+        val expiry = backendUiState?.subscriptionExpiresAt
+            ?.takeIf { it.isNotBlank() }
+            ?: app.getString(R.string.main_screen_subscription_placeholder_date)
+        return app.getString(R.string.main_screen_subscription_until, expiry)
+    }
+
+    fun getAppVersionLabel(): String {
+        return backendConfigStateStore.getUiState()
+            ?.appVersionLabel
+            ?.takeIf { it.isNotBlank() }
+            ?: com.v2ray.ang.BuildConfig.VERSION_NAME.ifBlank {
+                getApplication<AngApplication>().getString(R.string.menu_version_placeholder_value)
+            }
+    }
+
+    fun isMockBackendConfigSupported(): Boolean = com.v2ray.ang.BuildConfig.DEBUG
+
+    fun listMockBackendConfigs(): List<String> = backendConfigMockLoader.listMockConfigs()
+
+    suspend fun applyMockBackendConfig(fileName: String): String {
+        val app = getApplication<AngApplication>()
+        val rawJson = backendConfigMockLoader.loadMockConfig(fileName)
+        val result = backendConfigRepository.syncFromRawJson(rawJson)
+        return when (result.status) {
+            BackendConfigSyncStatus.APPLIED -> {
+                refreshAfterBackendConfigChanged()
+                app.getString(R.string.mock_backend_config_applied, fileName, result.version ?: 0)
+            }
+
+            BackendConfigSyncStatus.SKIPPED -> {
+                refreshAfterBackendConfigChanged()
+                app.getString(R.string.mock_backend_config_skipped, fileName, result.version ?: 0)
+            }
+
+            BackendConfigSyncStatus.FAILED -> {
+                val message = result.error?.message ?: app.getString(R.string.toast_failure)
+                app.getString(R.string.mock_backend_config_failed, fileName, message)
+            }
+        }
+    }
+
+    fun refreshMainScreenWarnings() {
+        if (isRunning.value == true) {
+            return
+        }
+
+        val routingIssue = RoutingModeManager.validateCurrentMode(getApplication())
+        if (routingIssue != null) {
+            persistLaunchError(routingIssue.message)
+            return
+        }
+
+        if (isRecoverableGeoOrRoutingError(launchErrorMessage)) {
+            clearPersistedError()
+        }
+    }
+
+    fun applyRoutingMode(mode: RoutingMode): RoutingModeApplyResult {
+        val result = RoutingModeManager.applyMode(getApplication(), mode)
+        when (result) {
+            RoutingModeApplyResult.Success -> {
+                clearPersistedError()
+                clearStatusOverride()
+            }
+
+            is RoutingModeApplyResult.Failure -> {
+                showStatusOverride(result.issue.message, MainScreenTone.OFFLINE)
+                persistLaunchError(result.issue.message)
+                publishDiagnosticsResult(
+                    diagnosticsOrchestrator.createIssueReport(
+                        com.v2ray.ang.diagnostics.DiagnosticsIssue(
+                            result.issue.errorCode,
+                            "routing",
+                            result.issue.message
+                        )
+                    )
+                )
+            }
+        }
+        publishMainScreenState()
+        return result
+    }
+
+    fun latestReportAvailable(): Boolean {
+        return !diagnosticsReportStore.loadLatestReportJson().isNullOrBlank()
+    }
+
+    fun prepareLatestReportUploadPayload(): String? {
+        return diagnosticsReportStore.loadLatestReportJson()
+    }
+
     fun startDiagnostics(mode: DiagnosticsMode) {
         if (diagnosticsState.value?.isRunning == true) {
             return
@@ -456,12 +756,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun onDiagnosticsVpnPermissionGranted() {
         val pending = pendingFullDiagnostics ?: return
         viewModelScope.launch {
-            val artifacts = diagnosticsOrchestrator.continueFullDiagnostics(
+            var artifacts = diagnosticsOrchestrator.continueFullDiagnostics(
                 pending = pending,
                 onStageChanged = { postDiagnosticsStage(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS, it) },
                 awaitVpnStart = ::awaitVpnStartResult
             )
             pendingFullDiagnostics = null
+            if (artifacts.report.vpn.finalState == com.v2ray.ang.diagnostics.DiagnosticsVpnState.CONNECTED.reportValue) {
+                val realDelay = measureRealDelayForReport()
+                artifacts = enrichArtifactsWithRealDelay(artifacts, realDelay)
+                val recovery = nodeHealthRunner.maybeRecover(
+                    artifacts = artifacts,
+                    initialRealDelay = artifacts.report.realDelay,
+                    autoUpload = false,
+                    onStageChanged = { postDiagnosticsStage(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS, it) },
+                    awaitVpnStart = ::awaitVpnStartResult,
+                    stopActiveVpn = ::stopActiveVpnAndAwait,
+                    measureRealDelay = ::measureRealDelayForReport
+                )
+                if (recovery != null) {
+                    artifacts = recovery.artifacts
+                } else {
+                    stopActiveVpnAndAwait()
+                }
+            }
             diagnosticsEffect.postValue(null)
             postDiagnosticsStage(DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS, DiagnosticsStage.BUILDING_REPORT)
             publishDiagnosticsResult(artifacts)
@@ -481,10 +799,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun runPostVpnDiagnostics() {
-        val artifacts = diagnosticsOrchestrator.runPostVpnDiagnostics(
+        var artifacts = diagnosticsOrchestrator.runPostVpnDiagnostics(
             isVpnRunningHint = isRunning.value == true,
             onStageChanged = { postDiagnosticsStage(DiagnosticsMode.POST_VPN, it) }
         )
+        val realDelay = measureRealDelayForReport()
+        artifacts = enrichArtifactsWithRealDelay(artifacts, realDelay)
+        val recovery = nodeHealthRunner.maybeRecover(
+            artifacts = artifacts,
+            initialRealDelay = artifacts.report.realDelay,
+            autoUpload = false,
+            onStageChanged = { postDiagnosticsStage(DiagnosticsMode.POST_VPN, it) },
+            awaitVpnStart = ::awaitVpnStartResult,
+            stopActiveVpn = ::stopActiveVpnAndAwait,
+            measureRealDelay = ::measureRealDelayForReport
+        )
+        if (recovery != null) {
+            artifacts = recovery.artifacts
+        }
         postDiagnosticsStage(DiagnosticsMode.POST_VPN, DiagnosticsStage.BUILDING_REPORT)
         publishDiagnosticsResult(artifacts)
     }
@@ -513,35 +845,91 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } ?: DiagnosticsVpnStartResult.TIMEOUT
     }
 
-    private fun postDiagnosticsStage(mode: DiagnosticsMode, stage: DiagnosticsStage) {
-        diagnosticsState.postValue(
-            DiagnosticsUiState(
-                isRunning = true,
-                mode = mode,
-                stage = stage,
-                stageMessage = getDiagnosticsStageMessage(stage)
-            )
+    private suspend fun stopActiveVpnAndAwait() {
+        if (isRunning.value != true && !CoreServiceManager.isRunning()) {
+            return
+        }
+        CoreServiceManager.stopVService(getApplication())
+        withTimeoutOrNull(8_000L) {
+            vpnStopEvents.first()
+        }
+    }
+
+    private suspend fun measureRealDelayForReport(): DiagnosticsRealDelay {
+        while (realDelayEvents.tryReceive().isSuccess) {
+            // Drain stale delay events from previous runs.
+        }
+        MessageUtil.sendMsg2Service(getApplication(), AppConfig.MSG_MEASURE_DELAY, "")
+        val content = withTimeoutOrNull(15_000L) {
+            realDelayEvents.receive()
+        }
+        return parseRealDelayForReport(content)
+    }
+
+    private fun parseRealDelayForReport(content: String?): DiagnosticsRealDelay {
+        if (content.isNullOrBlank()) {
+            return DiagnosticsRealDelay(success = false)
+        }
+        val firstLine = content.lineSequence().firstOrNull().orEmpty()
+        val match = Regex("(\\d+)\\s*(ms|\\u043C\\u0441)", RegexOption.IGNORE_CASE).find(firstLine)
+        return DiagnosticsRealDelay(
+            success = match != null,
+            latencyMs = match?.groupValues?.getOrNull(1)?.toLongOrNull(),
+            message = firstLine.ifBlank { null },
+            rawOutput = content
         )
     }
 
-    private fun publishDiagnosticsResult(artifacts: com.v2ray.ang.diagnostics.DiagnosticsRunArtifacts) {
-        diagnosticsState.postValue(
-            DiagnosticsUiState(
-                isRunning = false,
-                mode = when (artifacts.report.mode) {
-                    DiagnosticsMode.POST_VPN.reportValue -> DiagnosticsMode.POST_VPN
-                    DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS.reportValue -> DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS
-                    else -> null
-                },
-                humanMessage = artifacts.humanMessage,
-                reportJson = artifacts.reportJson,
-                reportPath = artifacts.reportPath,
-                canCopyReport = artifacts.reportJson.isNotBlank(),
-                canSendReport = true,
-                success = artifacts.success,
-                errorCode = artifacts.errorCode
-            )
+    private fun enrichArtifactsWithRealDelay(
+        artifacts: com.v2ray.ang.diagnostics.DiagnosticsRunArtifacts,
+        realDelay: DiagnosticsRealDelay
+    ): com.v2ray.ang.diagnostics.DiagnosticsRunArtifacts {
+        if (artifacts.report.realDelay == realDelay) {
+            return artifacts
+        }
+        val report = artifacts.report.copy(realDelay = realDelay)
+        val reportJson = com.v2ray.ang.util.JsonUtil.toJsonPretty(report) ?: com.v2ray.ang.util.JsonUtil.toJson(report)
+        val reportPath = diagnosticsReportStore.save(report.reportId, report.createdAt, reportJson) ?: artifacts.reportPath
+        return artifacts.copy(
+            report = report,
+            reportJson = reportJson,
+            reportPath = reportPath
         )
+    }
+
+    private fun isConnectionAvailable(artifacts: com.v2ray.ang.diagnostics.DiagnosticsRunArtifacts): Boolean {
+        return artifacts.report.tests.afterVpn.any { it.success } || artifacts.report.realDelay?.success == true
+    }
+
+    private fun postDiagnosticsStage(mode: DiagnosticsMode, stage: DiagnosticsStage) {
+        latestDiagnosticsUiState = DiagnosticsUiState(
+            isRunning = true,
+            mode = mode,
+            stage = stage,
+            stageMessage = getDiagnosticsStageMessage(stage)
+        )
+        diagnosticsState.postValue(latestDiagnosticsUiState)
+        publishMainScreenState()
+    }
+
+    private fun publishDiagnosticsResult(artifacts: com.v2ray.ang.diagnostics.DiagnosticsRunArtifacts) {
+        latestDiagnosticsUiState = DiagnosticsUiState(
+            isRunning = false,
+            mode = when (artifacts.report.mode) {
+                DiagnosticsMode.POST_VPN.reportValue -> DiagnosticsMode.POST_VPN
+                DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS.reportValue -> DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS
+                else -> null
+            },
+            humanMessage = artifacts.humanMessage,
+            reportJson = artifacts.reportJson,
+            reportPath = artifacts.reportPath,
+            canCopyReport = artifacts.reportJson.isNotBlank(),
+            canSendReport = true,
+            success = artifacts.success,
+            errorCode = artifacts.errorCode
+        )
+        diagnosticsState.postValue(latestDiagnosticsUiState)
+        publishMainScreenState()
     }
 
     private fun getDiagnosticsStageMessage(stage: DiagnosticsStage): String {
@@ -553,6 +941,159 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             DiagnosticsStage.CHECKING_AFTER_VPN -> app.getString(R.string.diagnostics_stage_checking_after_vpn)
             DiagnosticsStage.BUILDING_REPORT -> app.getString(R.string.diagnostics_stage_building_report)
         }
+    }
+
+    private fun publishMainScreenState() {
+        mainScreenState.postValue(buildMainScreenState())
+    }
+
+    private fun buildMainScreenState(): MainScreenUiState {
+        val app = getApplication<AngApplication>()
+        val subscriptionText = getSubscriptionExpiryText()
+        val running = isRunning.value == true
+        val diagnostics = latestDiagnosticsUiState
+
+        if (diagnostics.isRunning) {
+            return when (diagnostics.stage) {
+                DiagnosticsStage.CHECKING_ENVIRONMENT,
+                DiagnosticsStage.CHECKING_BEFORE_VPN -> MainScreenUiState(
+                    statusText = app.getString(R.string.main_screen_status_checking_network),
+                    tone = MainScreenTone.IN_PROGRESS,
+                    isAnimating = true,
+                    primaryButtonText = app.getString(R.string.main_screen_action_connect),
+                    isPrimaryButtonEnabled = false,
+                    subscriptionText = subscriptionText
+                )
+
+                DiagnosticsStage.STARTING_VPN -> MainScreenUiState(
+                    statusText = app.getString(R.string.main_screen_status_starting_vpn),
+                    tone = MainScreenTone.IN_PROGRESS,
+                    isAnimating = true,
+                    primaryButtonText = app.getString(R.string.main_screen_action_connect),
+                    isPrimaryButtonEnabled = false,
+                    subscriptionText = subscriptionText
+                )
+
+                DiagnosticsStage.CHECKING_AFTER_VPN,
+                DiagnosticsStage.BUILDING_REPORT -> MainScreenUiState(
+                    statusText = app.getString(R.string.main_screen_status_checking_connection),
+                    tone = MainScreenTone.IN_PROGRESS,
+                    isAnimating = true,
+                    primaryButtonText = app.getString(R.string.main_screen_action_disconnect),
+                    isPrimaryButtonEnabled = false,
+                    showConnectionCheckButton = running,
+                    isConnectionCheckButtonEnabled = false,
+                    subscriptionText = subscriptionText
+                )
+
+                null -> MainScreenUiState(
+                    statusText = app.getString(R.string.main_screen_status_disconnected),
+                    tone = MainScreenTone.OFFLINE,
+                    primaryButtonText = app.getString(R.string.main_screen_action_connect),
+                    subscriptionText = subscriptionText
+                )
+            }
+        }
+
+        if (!statusOverrideMessage.isNullOrBlank()) {
+            return MainScreenUiState(
+                statusText = statusOverrideMessage.orEmpty(),
+                tone = statusOverrideTone ?: MainScreenTone.OFFLINE,
+                primaryButtonText = if (running) {
+                    app.getString(R.string.main_screen_action_disconnect)
+                } else {
+                    app.getString(R.string.main_screen_action_connect)
+                },
+                showConnectionCheckButton = running,
+                isConnectionCheckButtonEnabled = running,
+                subscriptionText = subscriptionText
+            )
+        }
+
+        if (running) {
+            val statusText = when (lastConnectionCheckSucceeded) {
+                true -> app.getString(R.string.main_screen_connection_available)
+                false -> app.getString(R.string.main_screen_connection_unavailable)
+                null -> app.getString(R.string.main_screen_status_running)
+            }
+            return MainScreenUiState(
+                statusText = statusText,
+                pingText = if (lastConnectionCheckSucceeded == true) lastPingText else null,
+                tone = if (lastConnectionCheckSucceeded == false) MainScreenTone.OFFLINE else MainScreenTone.ACTIVE,
+                primaryButtonText = app.getString(R.string.main_screen_action_disconnect),
+                showConnectionCheckButton = true,
+                isConnectionCheckButtonEnabled = true,
+                subscriptionText = subscriptionText
+            )
+        }
+
+        if (!launchErrorMessage.isNullOrBlank()) {
+            return MainScreenUiState(
+                statusText = launchErrorMessage.orEmpty(),
+                tone = MainScreenTone.OFFLINE,
+                primaryButtonText = app.getString(R.string.main_screen_action_connect),
+                subscriptionText = subscriptionText
+            )
+        }
+
+        return MainScreenUiState(
+            statusText = app.getString(R.string.main_screen_status_disconnected),
+            tone = MainScreenTone.OFFLINE,
+            primaryButtonText = app.getString(R.string.main_screen_action_connect),
+            subscriptionText = subscriptionText
+        )
+    }
+
+    private fun showStatusOverride(message: String, tone: MainScreenTone) {
+        statusOverrideMessage = message
+        statusOverrideTone = tone
+    }
+
+    private fun clearStatusOverride() {
+        statusOverrideMessage = null
+        statusOverrideTone = null
+    }
+
+    private fun persistLaunchError(message: String?) {
+        launchErrorMessage = message
+        MmkvManager.encodeLastMainScreenError(message)
+    }
+
+    private fun clearPersistedError() {
+        launchErrorMessage = null
+        MmkvManager.encodeLastMainScreenError(null)
+    }
+
+    private fun isRecoverableGeoOrRoutingError(message: String?): Boolean {
+        if (message.isNullOrBlank()) {
+            return false
+        }
+        val app = getApplication<AngApplication>()
+        return message == app.getString(R.string.geo_files_error_missing) ||
+            message == app.getString(R.string.geo_files_error_download_failed) ||
+            message == app.getString(R.string.routing_error_assets_missing) ||
+            message == app.getString(R.string.routing_error_rules_missing)
+    }
+
+    private fun clearConnectedStatus() {
+        lastConnectionCheckSucceeded = null
+        lastPingText = null
+        awaitingPingAfterConnectionCheck = false
+        clearStatusOverride()
+    }
+
+    private fun updatePingFromServiceResult(content: String?) {
+        if (!awaitingPingAfterConnectionCheck || content.isNullOrBlank()) {
+            return
+        }
+
+        val firstLine = content.lineSequence().firstOrNull().orEmpty()
+        val match = Regex("(\\d+)\\s*(ms|\\u043C\\u0441)", RegexOption.IGNORE_CASE).find(firstLine)
+        lastPingText = match?.groupValues?.getOrNull(1)?.let {
+            getApplication<AngApplication>().getString(R.string.main_screen_ping_format, it)
+        }
+        awaitingPingAfterConnectionCheck = false
+        publishMainScreenState()
     }
 
     fun onTestsFinished() {
@@ -576,30 +1117,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             when (intent?.getIntExtra("key", 0)) {
                 AppConfig.MSG_STATE_RUNNING -> {
                     isRunning.value = true
+                    publishMainScreenState()
                 }
 
                 AppConfig.MSG_STATE_NOT_RUNNING -> {
                     isRunning.value = false
+                    vpnStopEvents.tryEmit(Unit)
+                    publishMainScreenState()
                 }
 
                 AppConfig.MSG_STATE_START_SUCCESS -> {
-                    getApplication<AngApplication>().toastSuccess(R.string.toast_services_success)
                     isRunning.value = true
                     vpnStartEvents.tryEmit(DiagnosticsVpnStartResult.CONNECTED)
+                    if (pendingConnectPrecheck == null && pendingFullDiagnostics == null && diagnosticsState.value?.isRunning != true) {
+                        getApplication<AngApplication>().toastSuccess(R.string.toast_services_success)
+                        latestDiagnosticsUiState = DiagnosticsUiState()
+                        diagnosticsState.postValue(latestDiagnosticsUiState)
+                        clearPersistedError()
+                        clearStatusOverride()
+                    }
+                    publishMainScreenState()
                 }
 
                 AppConfig.MSG_STATE_START_FAILURE -> {
-                    getApplication<AngApplication>().toastError(R.string.toast_services_failure)
                     isRunning.value = false
                     vpnStartEvents.tryEmit(DiagnosticsVpnStartResult.START_FAILED)
+                    if (pendingConnectPrecheck == null && pendingFullDiagnostics == null && diagnosticsState.value?.isRunning != true) {
+                        getApplication<AngApplication>().toastError(R.string.toast_services_failure)
+                        latestDiagnosticsUiState = DiagnosticsUiState()
+                        diagnosticsState.postValue(latestDiagnosticsUiState)
+                        persistLaunchError(getApplication<AngApplication>().getString(R.string.main_screen_status_start_failed))
+                    }
+                    publishMainScreenState()
                 }
 
                 AppConfig.MSG_STATE_STOP_SUCCESS -> {
                     isRunning.value = false
+                    vpnStopEvents.tryEmit(Unit)
+                    if (pendingConnectPrecheck == null && pendingFullDiagnostics == null && diagnosticsState.value?.isRunning != true) {
+                        clearConnectedStatus()
+                        latestDiagnosticsUiState = DiagnosticsUiState()
+                        diagnosticsState.postValue(latestDiagnosticsUiState)
+                    }
+                    publishMainScreenState()
                 }
 
                 AppConfig.MSG_MEASURE_DELAY_SUCCESS -> {
-                    updateTestResultAction.value = intent.getStringExtra("content")
+                    val content = intent.getStringExtra("content")
+                    content?.let { realDelayEvents.trySend(it) }
+                    updateTestResultAction.value = content
+                    updatePingFromServiceResult(content)
                 }
 
                 AppConfig.MSG_MEASURE_CONFIG_SUCCESS -> {
@@ -622,5 +1189,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    private fun refreshAfterBackendConfigChanged() {
+        refreshMainScreenWarnings()
+        reloadServerList()
+        publishMainScreenState()
     }
 }
