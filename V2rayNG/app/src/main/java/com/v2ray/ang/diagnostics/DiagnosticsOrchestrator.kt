@@ -8,6 +8,7 @@ import com.v2ray.ang.R
 import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.routing.RoutingModeManager
 import com.v2ray.ang.util.JsonUtil
 import java.time.Instant
 import java.util.UUID
@@ -44,6 +45,18 @@ class DiagnosticsOrchestrator(
                 vpnInfo = vpnInfo.copy(finalState = DiagnosticsVpnState.DISCONNECTED.reportValue),
                 configInfo = configInfo,
                 issue = DiagnosticsIssue(DiagnosticsErrorCode.VPN_NOT_RUNNING, "environment")
+            )
+        }
+
+        RoutingModeManager.validateCurrentMode(context)?.let { routingIssue ->
+            return finalizeRun(
+                mode = DiagnosticsMode.POST_VPN,
+                reportId = reportId,
+                createdAt = createdAt,
+                networkInfo = networkInfo,
+                vpnInfo = vpnInfo,
+                configInfo = configInfo,
+                issue = DiagnosticsIssue(routingIssue.errorCode, "routing", routingIssue.message)
             )
         }
 
@@ -144,6 +157,20 @@ class DiagnosticsOrchestrator(
                     vpnInfo = vpnInfo,
                     configInfo = configInfo,
                     issue = DiagnosticsIssue(DiagnosticsErrorCode.LOCAL_PROXY_DISABLED, "environment")
+                )
+            )
+        }
+
+        RoutingModeManager.validateCurrentMode(context)?.let { routingIssue ->
+            return DiagnosticsPreparationResult.Completed(
+                finalizeRun(
+                    mode = DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS,
+                    reportId = reportId,
+                    createdAt = createdAt,
+                    networkInfo = networkInfo,
+                    vpnInfo = vpnInfo,
+                    configInfo = configInfo,
+                    issue = DiagnosticsIssue(routingIssue.errorCode, "routing", routingIssue.message)
                 )
             )
         }
@@ -267,6 +294,29 @@ class DiagnosticsOrchestrator(
         )
     }
 
+    fun createIssueReport(issue: DiagnosticsIssue): DiagnosticsRunArtifacts {
+        val reportId = UUID.randomUUID().toString()
+        val createdAt = Instant.now().toString()
+        val networkInfo = environmentChecker.collectNetworkInfo()
+        val vpnState = if (CoreServiceManager.isRunning() || environmentChecker.isVpnTransportActive()) {
+            DiagnosticsVpnState.CONNECTED
+        } else {
+            DiagnosticsVpnState.DISCONNECTED
+        }
+        return finalizeRun(
+            mode = DiagnosticsMode.ENABLE_WITH_FULL_DIAGNOSTICS,
+            reportId = reportId,
+            createdAt = createdAt,
+            networkInfo = networkInfo,
+            vpnInfo = environmentChecker.buildVpnInfo(
+                initialState = vpnState,
+                finalState = vpnState
+            ),
+            configInfo = environmentChecker.buildConfigInfo(),
+            issue = issue
+        )
+    }
+
     private fun finalizeRun(
         mode: DiagnosticsMode,
         reportId: String,
@@ -289,7 +339,7 @@ class DiagnosticsOrchestrator(
         val humanMessage = buildHumanMessage(mode, success, issue, firstBeforeFailure, firstAfterFailure)
 
         val report = DiagnosticsReport(
-            schemaVersion = 1,
+            schemaVersion = 2,
             reportId = reportId,
             createdAt = createdAt,
             mode = mode.reportValue,
@@ -308,6 +358,8 @@ class DiagnosticsOrchestrator(
                 sdkInt = Build.VERSION.SDK_INT
             ),
             network = networkInfo,
+            backendConfigVersion = environmentChecker.getBackendConfigVersion(),
+            selectedProfile = environmentChecker.buildSelectedProfileInfo(),
             vpn = vpnInfo,
             config = configInfo,
             tests = DiagnosticsTests(

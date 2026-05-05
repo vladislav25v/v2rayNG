@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.provider.Settings
 import com.v2ray.ang.BuildConfig
+import com.v2ray.ang.backendconfig.storage.BackendConfigStateStore
 import com.v2ray.ang.dto.ProfileItem
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
@@ -16,6 +17,7 @@ class DiagnosticsEnvironmentChecker(
     private val connectivityManager by lazy {
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     }
+    private val backendConfigStateStore by lazy { BackendConfigStateStore() }
 
     fun collectNetworkInfo(): DiagnosticsNetworkInfo {
         val activeNetwork = connectivityManager.activeNetwork
@@ -74,6 +76,20 @@ class DiagnosticsEnvironmentChecker(
         val subscription = subscriptionId?.takeIf { it.isNotBlank() }?.let(MmkvManager::decodeSubscription)
         val updateMode = if (subscription?.autoUpdate == true) "auto" else "manual"
         return DiagnosticsConfigInfo(updateMode = updateMode)
+    }
+
+    fun buildSelectedProfileInfo(): DiagnosticsSelectedProfile? {
+        val selectedGuid = MmkvManager.getSelectServer().orEmpty()
+        val selectedProfile = getSelectedProfile() ?: return null
+        return DiagnosticsSelectedProfile(
+            guid = selectedGuid,
+            remarks = selectedProfile.remarks.takeIf { it.isNotBlank() },
+            configType = selectedProfile.configType.name
+        )
+    }
+
+    fun getBackendConfigVersion(): Int? {
+        return backendConfigStateStore.getAppliedVersion().takeIf { it > 0 }
     }
 
     private fun resolveNetworkType(capabilities: NetworkCapabilities?): String {

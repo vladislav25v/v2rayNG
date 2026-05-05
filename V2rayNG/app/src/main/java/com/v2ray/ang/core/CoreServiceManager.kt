@@ -71,14 +71,14 @@ object CoreServiceManager {
      * @param context The context from which the service is started.
      * @param guid The GUID of the server configuration to use (optional).
      */
-    fun startVService(context: Context, guid: String? = null) {
+    fun startVService(context: Context, guid: String? = null, suppressUserToast: Boolean = false) {
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: startVService from ${context::class.java.simpleName}")
 
         if (guid != null) {
             MmkvManager.setSelectServer(guid)
         }
 
-        startContextService(context)
+        startContextService(context, suppressUserToast)
     }
 
     /**
@@ -107,7 +107,7 @@ object CoreServiceManager {
      * Chooses between VPN service or Proxy-only service based on user settings.
      * @param context The context from which the service is started.
      */
-    private fun startContextService(context: Context) {
+    private fun startContextService(context: Context, suppressUserToast: Boolean = false) {
         if (coreController.isRunning) {
             LogUtil.w(AppConfig.TAG, "StartCore-Manager: Core already running")
             return
@@ -139,10 +139,12 @@ object CoreServiceManager {
 //        val result = V2rayConfigUtil.getV2rayConfig(context, guid)
 //        if (!result.status) return
 
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING)) {
-            context.toast(R.string.toast_warning_pref_proxysharing_short)
-        } else {
-            context.toast(R.string.toast_services_start)
+        if (!suppressUserToast) {
+            if (MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING)) {
+                context.toast(R.string.toast_warning_pref_proxysharing_short)
+            } else {
+                context.toast(R.string.toast_services_start)
+            }
         }
 
         val isVpnMode = SettingsManager.isVpnMode()

@@ -3,10 +3,15 @@ package com.v2ray.ang.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.VpnService
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.diagnostics.DiagnosticsIssue
+import com.v2ray.ang.diagnostics.DiagnosticsOrchestrator
+import com.v2ray.ang.geodownloader.GeoDownloaderCoordinator
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SubscriptionUpdater
 import com.v2ray.ang.core.CoreServiceManager
+import com.v2ray.ang.routing.RoutingModeManager
 import com.v2ray.ang.util.LogUtil
 
 class BootReceiver : BroadcastReceiver() {
@@ -36,7 +41,29 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
 
+        if (VpnService.prepare(context) != null) {
+            val message = context.getString(com.v2ray.ang.R.string.diagnostics_error_vpn_permission_denied)
+            MmkvManager.encodeLastMainScreenError(message)
+            DiagnosticsOrchestrator(context).createIssueReport(
+                DiagnosticsIssue(com.v2ray.ang.diagnostics.DiagnosticsErrorCode.VPN_PERMISSION_DENIED, "boot", message)
+            )
+            LogUtil.w(AppConfig.TAG, "BootReceiver: VPN permission not granted")
+            return
+        }
+
+        RoutingModeManager.validateCurrentMode(context)?.let { issue ->
+            MmkvManager.encodeLastMainScreenError(issue.message)
+            DiagnosticsOrchestrator(context).createIssueReport(
+                DiagnosticsIssue(issue.errorCode, "boot", issue.message)
+            )
+            LogUtil.w(AppConfig.TAG, "BootReceiver: Routing validation failed")
+            return
+        }
+
+        RoutingModeManager.applyMode(context, RoutingModeManager.currentMode())
         LogUtil.i(AppConfig.TAG, "BootReceiver: Starting V2Ray service")
+        MmkvManager.encodeLastMainScreenError(null)
+        GeoDownloaderCoordinator.sync(context)
         CoreServiceManager.startVService(context)
         SubscriptionUpdater.sync(context)
     }

@@ -6,6 +6,14 @@ import java.io.File
 class DiagnosticsReportStore(
     private val context: Context
 ) {
+    fun loadLatestReportJson(): String? {
+        return runCatching {
+            val reportsDir = File(context.filesDir, "diagnostics")
+            val latest = File(reportsDir, "latest_report.json")
+            if (latest.exists()) latest.readText() else null
+        }.getOrNull()
+    }
+
     fun save(reportId: String, createdAt: String, reportJson: String): String? {
         return runCatching {
             val reportsDir = File(context.filesDir, "diagnostics")

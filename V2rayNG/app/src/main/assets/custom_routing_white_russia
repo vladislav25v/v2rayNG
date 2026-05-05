@@ -1,43 +1,169 @@
 [
   {
-    "remarks": "Bypass bittorrent",
+    "remarks": "PIXEL [Исправление значка сети]",
+    "domain": [
+      "domain:gstatic.com",
+      "domain:android.com",
+      "domain:google.com",
+      "domain:hicloud.com"
+    ],
+    "outboundTag": "proxy",
+    "enabled": false
+  },
+  {
+    "remarks": "RU-1 [Блокировка рекламы]",
+    "domain": [
+      "geosite:category-ads-all"
+    ],
+    "outboundTag": "block",
+    "enabled": false
+  },
+  {
+    "remarks": "RU-1 [Приватные сети напрямую]",
+    "ip": [
+      "geoip:private"
+    ],
+    "outboundTag": "direct",
+    "enabled": false
+  },
+  {
+    "remarks": "RU-1 [Приватные домены напрямую]",
+    "domain": [
+      "geosite:private"
+    ],
+    "outboundTag": "direct",
+    "enabled": false
+  },
+  {
+    "remarks": "RU-1 [Остальное в прокси]",
+    "outboundTag": "proxy",
+    "port": "0-65535",
+    "enabled": false
+  },
+  {
+    "remarks": "RU-2 [Торрент напрямую]",
     "outboundTag": "direct",
     "protocol": [
       "bittorrent"
-    ]
+    ],
+    "enabled": false
   },
   {
-    "remarks": "Block udp443",
+    "remarks": "RU-2 [Блокировка рекламы]",
+    "domain": [
+      "geosite:category-ads-all"
+    ],
     "outboundTag": "block",
-    "port": "443",
-    "network": "udp"
+    "enabled": false
   },
   {
-    "remarks": "Direct LAN IP",
-    "outboundTag": "direct",
+    "remarks": "RU-2 [Приватные сети напрямую]",
     "ip": [
       "geoip:private"
-    ]
+    ],
+    "outboundTag": "direct",
+    "enabled": false
   },
   {
-    "remarks": "Direct LAN domains",
-    "outboundTag": "direct",
+    "remarks": "RU-2 [Приватные домены напрямую]",
     "domain": [
       "geosite:private"
-    ]
+    ],
+    "outboundTag": "direct",
+    "enabled": false
   },
   {
-    "remarks": "Bypass Russia domains",
-    "outboundTag": "direct",
+    "remarks": "RU-2 [Российские домены напрямую]",
     "domain": [
       "geosite:category-ru"
-    ]
+    ],
+    "outboundTag": "direct",
+    "enabled": false
   },
   {
-    "remarks": "Bypass Russia IP",
-    "outboundTag": "direct",
+    "remarks": "RU-2 [Доступные только в России напрямую]",
     "ip": [
-       "geoip:ru"
-    ]
+      "geoip:ru"
+    ],
+    "outboundTag": "direct",
+    "enabled": false
+  },
+  {
+    "remarks": "RU-2 [Остальное в прокси]",
+    "outboundTag": "proxy",
+    "port": "0-65535",
+    "enabled": false
+  },
+  {
+    "remarks": "RU-3 [Торрент напрямую]",
+    "outboundTag": "direct",
+    "protocol": [
+      "bittorrent"
+    ],
+    "enabled": false
+  },
+  {
+    "remarks": "RU-3 [Блокировка рекламы]",
+    "domain": [
+      "geosite:category-ads-all"
+    ],
+    "outboundTag": "block",
+    "enabled": false
+  },
+  {
+    "remarks": "RU-3 [Приватные сети напрямую]",
+    "ip": [
+      "geoip:private"
+    ],
+    "outboundTag": "direct",
+    "enabled": false
+  },
+  {
+    "remarks": "RU-3 [Приватные домены напрямую]",
+    "domain": [
+      "geosite:private"
+    ],
+    "outboundTag": "direct",
+    "enabled": false
+  },
+  {
+    "remarks": "RU-3 [DNS в прокси]",
+    "ip": [
+      "1.0.0.1",
+      "1.1.1.1",
+      "8.8.8.8",
+      "8.8.4.4"
+    ],
+    "outboundTag": "proxy",
+    "enabled": false
+  },
+  {
+    "remarks": "RU-3 [Дискорд (Голосовой) в прокси]",
+    "outboundTag": "proxy",
+    "network": "udp",
+    "port": "50000-65535",
+    "enabled": false
+  },
+  {
+    "remarks": "RU-3 [Заблокированные сети в прокси]",
+    "ip": [
+      "geoip:ru-blocked"
+    ],
+    "outboundTag": "proxy",
+    "enabled": false
+  },
+  {
+    "remarks": "RU-3 [Заблокированные домены в прокси]",
+    "domain": [
+      "geosite:ru-blocked"
+    ],
+    "outboundTag": "proxy",
+    "enabled": false
+  },
+  {
+    "remarks": "RU-3 [Остальное напрямую]",
+    "outboundTag": "direct",
+    "port": "0-65535",
+    "enabled": false
   }
 ]

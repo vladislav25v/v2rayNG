@@ -1,7 +1,6 @@
 package com.v2ray.ang.handler
 
 import android.content.Context
-import android.content.res.AssetManager
 import android.os.Build
 import android.text.TextUtils
 import androidx.appcompat.app.AppCompatDelegate
@@ -26,23 +25,24 @@ import com.v2ray.ang.handler.MmkvManager.decodeSubsList
 import com.v2ray.ang.handler.MmkvManager.decodeSubscription
 import com.v2ray.ang.handler.MmkvManager.encodeSubscription
 import com.v2ray.ang.handler.MmkvManager.removeSubscription
+import com.v2ray.ang.routing.AppRoutingRulesets
+import com.v2ray.ang.routing.RoutingMode
+import com.v2ray.ang.settings.SettingRegistry
+import com.v2ray.ang.settings.SettingsMigrationManager
 import com.v2ray.ang.service.TProxyService
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
-import java.io.File
-import java.io.FileOutputStream
 import java.util.Collections
 import java.util.Locale
 import kotlin.random.Random
 
 object SettingsManager {
-
     @Volatile
     private var runtimeSocksPort: Int? = null
 
     fun initApp(context: Context) {
-        ensureDefaultSettings()
+        SettingsMigrationManager.migrateIfNeeded()
         //ensureDefaultSubscription()
         initRoutingRulesets(context)
         migrateServerListToSubscriptions()
@@ -55,10 +55,15 @@ object SettingsManager {
      */
     private fun initRoutingRulesets(context: Context) {
         val exist = MmkvManager.decodeRoutingRulesets()
-        if (exist.isNullOrEmpty()) {
-            val rulesetList = getPresetRoutingRulesets(context)
-            MmkvManager.encodeRoutingRulesets(rulesetList)
+        val currentMode = RoutingMode.fromStoredValue(
+            MmkvManager.decodeRoutingMode(RoutingMode.DISABLED.storedValue)
+        )
+        val rulesetList = if (exist.isNullOrEmpty()) {
+            AppRoutingRulesets.defaultRulesets()
+        } else {
+            AppRoutingRulesets.mergeWithExisting(exist, currentMode)
         }
+        MmkvManager.encodeRoutingRulesets(rulesetList)
     }
 
     /**
@@ -68,6 +73,8 @@ object SettingsManager {
      * @return A mutable list of RulesetItem.
      */
     private fun getPresetRoutingRulesets(context: Context, index: Int = 0): MutableList<RulesetItem>? {
+        AppRoutingRulesets.forPresetIndex(index)?.let { return it }
+
         val fileName = RoutingType.fromIndex(index).fileName
         val assets = Utils.readTextFromAssets(context, fileName)
         if (TextUtils.isEmpty(assets)) {
@@ -317,42 +324,15 @@ object SettingsManager {
     }
 
     /**
-     * Initialize assets.
-     * @param context The application context.
-     * @param assets The AssetManager.
-     */
-    fun initAssets(context: Context, assets: AssetManager) {
-        val extFolder = Utils.userAssetPath(context)
-
-        try {
-            val geo = arrayOf(AppConfig.GEOSITE_DAT, AppConfig.GEOIP_DAT, AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT)
-            assets.list("")
-                ?.filter { geo.contains(it) }
-                ?.filter { !File(extFolder, it).exists() }
-                ?.forEach {
-                    val target = File(extFolder, it)
-                    assets.open(it).use { input ->
-                        FileOutputStream(target).use { output ->
-                            input.copyTo(output)
-                        }
-                    }
-                    LogUtil.i(AppConfig.TAG, "Copied from apk assets folder to ${target.absolutePath}")
-                }
-        } catch (e: Exception) {
-            LogUtil.e(ANG_PACKAGE, "asset copy failed", e)
-        }
-    }
-
-    /**
      * Get domestic DNS servers from preference.
      * @return A list of domestic DNS servers.
      */
     fun getDomesticDnsServers(): List<String> {
-        val domesticDns =
-            MmkvManager.decodeSettingsString(AppConfig.PREF_DOMESTIC_DNS) ?: AppConfig.DNS_DIRECT
+        val domesticDns = MmkvManager.decodeSettingsString(AppConfig.PREF_DOMESTIC_DNS)
+            ?: defaultString(AppConfig.PREF_DOMESTIC_DNS)
         val ret = domesticDns.split(",").filter { Utils.isPureIpAddress(it) || Utils.isCoreDNSAddress(it) }
         if (ret.isEmpty()) {
-            return listOf(AppConfig.DNS_DIRECT)
+            return listOf(defaultString(AppConfig.PREF_DOMESTIC_DNS))
         }
         return ret
     }
@@ -362,11 +342,11 @@ object SettingsManager {
      * @return A list of remote DNS servers.
      */
     fun getRemoteDnsServers(): List<String> {
-        val remoteDns =
-            MmkvManager.decodeSettingsString(AppConfig.PREF_REMOTE_DNS) ?: AppConfig.DNS_PROXY
+        val remoteDns = MmkvManager.decodeSettingsString(AppConfig.PREF_REMOTE_DNS)
+            ?: defaultString(AppConfig.PREF_REMOTE_DNS)
         val ret = remoteDns.split(",").filter { Utils.isPureIpAddress(it) || Utils.isCoreDNSAddress(it) }
         if (ret.isEmpty()) {
-            return listOf(AppConfig.DNS_PROXY)
+            return listOf(defaultString(AppConfig.PREF_REMOTE_DNS))
         }
         return ret
     }
@@ -376,7 +356,8 @@ object SettingsManager {
      * @return A list of VPN DNS servers.
      */
     fun getVpnDnsServers(): List<String> {
-        val vpnDns = MmkvManager.decodeSettingsString(AppConfig.PREF_VPN_DNS) ?: AppConfig.DNS_VPN
+        val vpnDns = MmkvManager.decodeSettingsString(AppConfig.PREF_VPN_DNS)
+            ?: defaultString(AppConfig.PREF_VPN_DNS)
         return vpnDns.split(",").filter { Utils.isPureIpAddress(it) }
     }
 
@@ -390,7 +371,7 @@ object SettingsManager {
             AppConfig.DELAY_TEST_URL2
         } else {
             MmkvManager.decodeSettingsString(AppConfig.PREF_DELAY_TEST_URL)
-                ?: AppConfig.DELAY_TEST_URL
+                ?: defaultString(AppConfig.PREF_DELAY_TEST_URL)
         }
     }
 
@@ -488,30 +469,8 @@ object SettingsManager {
         return true
     }
 
-    /**
-     * Ensure default settings are present in MMKV.
-     */
-    private fun ensureDefaultSettings() {
-        // Write defaults in the exact order requested by the user
-        ensureDefaultValue(AppConfig.PREF_MODE, VPN)
-        ensureDefaultValue(AppConfig.PREF_VPN_DNS, AppConfig.DNS_VPN)
-        ensureDefaultValue(AppConfig.PREF_VPN_MTU, AppConfig.VPN_MTU.toString())
-        ensureDefaultValue(AppConfig.PREF_SOCKS_PORT, AppConfig.PORT_SOCKS)
-        ensureDefaultValue(AppConfig.PREF_REMOTE_DNS, AppConfig.DNS_PROXY)
-        ensureDefaultValue(AppConfig.PREF_DOMESTIC_DNS, AppConfig.DNS_DIRECT)
-        ensureDefaultValue(AppConfig.PREF_DELAY_TEST_URL, AppConfig.DELAY_TEST_URL)
-        ensureDefaultValue(AppConfig.PREF_IP_API_URL, AppConfig.IP_API_URL)
-        ensureDefaultValue(AppConfig.PREF_HEV_TUNNEL_RW_TIMEOUT, AppConfig.HEVTUN_RW_TIMEOUT)
-        ensureDefaultValue(AppConfig.PREF_MUX_CONCURRENCY, "8")
-        ensureDefaultValue(AppConfig.PREF_MUX_XUDP_CONCURRENCY, "8")
-        ensureDefaultValue(AppConfig.PREF_FRAGMENT_LENGTH, "50-100")
-        ensureDefaultValue(AppConfig.PREF_FRAGMENT_INTERVAL, "10-20")
-    }
-
-    private fun ensureDefaultValue(key: String, default: String) {
-        if (MmkvManager.decodeSettingsString(key).isNullOrEmpty()) {
-            MmkvManager.encodeSettings(key, default)
-        }
+    fun getDefaultSettingValue(key: String): String? {
+        return SettingRegistry.getDefaultString(key)
     }
 
     private fun migrateHysteria2PinSHA256() {
@@ -607,6 +566,10 @@ object SettingsManager {
                 swapSubscriptions(0, subsList.count() - 1)
             }
         }
+    }
+
+    private fun defaultString(key: String): String {
+        return SettingRegistry.getDefaultString(key).orEmpty()
     }
 
 }

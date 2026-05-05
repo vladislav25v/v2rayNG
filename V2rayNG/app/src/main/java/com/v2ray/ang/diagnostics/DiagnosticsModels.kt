@@ -41,6 +41,10 @@ enum class DiagnosticsErrorCode {
     VPN_PERMISSION_DENIED,
     NO_SELECTED_SERVER,
     LOCAL_PROXY_DISABLED,
+    GEO_FILES_MISSING,
+    GEO_DOWNLOAD_FAILED,
+    ROUTING_ASSETS_MISSING,
+    ROUTING_RULES_MISSING,
     DNS_FAILURE,
     TCP_CONNECT_FAILURE,
     TLS_FAILURE,
@@ -111,6 +115,12 @@ data class DiagnosticsVpnInfo(
     val configVersion: Int?
 )
 
+data class DiagnosticsSelectedProfile(
+    val guid: String,
+    val remarks: String?,
+    val configType: String
+)
+
 data class DiagnosticsConfigInfo(
     val updateMode: String
 )
@@ -137,6 +147,35 @@ data class DiagnosticsTests(
     val afterVpn: List<DiagnosticsTestResult> = emptyList()
 )
 
+data class DiagnosticsRealDelay(
+    val success: Boolean,
+    val latencyMs: Long? = null,
+    val message: String? = null,
+    val rawOutput: String? = null
+)
+
+data class DiagnosticsNodeAttempt(
+    val backendServerId: String,
+    val localGuid: String,
+    val remarks: String,
+    val host: String?,
+    val port: Int?,
+    val success: Boolean,
+    val postVpnSuccessCount: Int,
+    val realDelaySuccess: Boolean,
+    val errorCode: String? = null,
+    val errorStage: String? = null
+)
+
+data class DiagnosticsNodeIteration(
+    val triggered: Boolean,
+    val recoveredBySwitch: Boolean,
+    val workingNodeId: String? = null,
+    val workingNodeGuid: String? = null,
+    val failedNodeIds: List<String> = emptyList(),
+    val attempts: List<DiagnosticsNodeAttempt> = emptyList()
+)
+
 data class DiagnosticsSummary(
     val success: Boolean,
     val failedStage: String?,
@@ -156,9 +195,13 @@ data class DiagnosticsReport(
     val app: DiagnosticsAppInfo,
     val device: DiagnosticsDeviceInfo,
     val network: DiagnosticsNetworkInfo,
+    val backendConfigVersion: Int? = null,
+    val selectedProfile: DiagnosticsSelectedProfile? = null,
     val vpn: DiagnosticsVpnInfo,
     val config: DiagnosticsConfigInfo,
     val tests: DiagnosticsTests,
+    val realDelay: DiagnosticsRealDelay? = null,
+    val nodeIteration: DiagnosticsNodeIteration? = null,
     val summary: DiagnosticsSummary
 )
 

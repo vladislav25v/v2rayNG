@@ -15,6 +15,7 @@ android {
         versionCode = 724
         versionName = "2.1.4"
         multiDexEnabled = true
+        buildConfigField("String", "NODE_HEALTH_REPORT_URL", "\"\"")
 
         val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
         splits {

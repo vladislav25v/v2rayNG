@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="menu_item_diagnostics">Диагностика</string>
+    <string name="diagnostics_summary_idle">Запустите проверку соединения</string>
+    <string name="diagnostics_summary_running">Выполняется диагностика…</string>
+    <string name="diagnostics_action_check_connection">Проверить соединение</string>
+    <string name="diagnostics_copy_unavailable">Отчёт ещё не сформирован</string>
+    <string name="diagnostics_item_available">Доступен</string>
+    <string name="diagnostics_item_no_data">Нет данных</string>
+    <string name="diagnostics_target_youtube">YouTube</string>
+    <string name="diagnostics_target_instagram">Instagram</string>
+    <string name="diagnostics_target_telegram">Telegram</string>
+    <string name="diagnostics_target_whatsapp">WhatsApp</string>
+    <string name="diagnostics_target_real_delay">Real delay config</string>
+    <string name="diagnostics_real_delay_format">%1$s ms</string>
+    <string name="diagnostics_reason_no_internet">Нет интернета</string>
+    <string name="diagnostics_reason_dns_unavailable">Не отвечает DNS</string>
+    <string name="diagnostics_reason_server_unavailable">Не отвечает сервер</string>
+    <string name="diagnostics_reason_tls_error">Ошибка TLS</string>
+    <string name="diagnostics_reason_http_error">Ошибка HTTP</string>
+    <string name="diagnostics_reason_timeout">Таймаут</string>
+    <string name="diagnostics_reason_resource_unavailable">Ресурс недоступен</string>
+    <string name="diagnostics_reason_unknown">Неизвестная ошибка</string>
+    <string name="diagnostics_stage_label_dns">Этап: DNS</string>
+    <string name="diagnostics_stage_label_tcp">Этап: TCP</string>
+    <string name="diagnostics_stage_label_tls">Этап: TLS</string>
+    <string name="diagnostics_stage_label_http">Этап: HTTP</string>
+    <string name="diagnostics_stage_label_proxy">Этап: Proxy</string>
+    <string name="diagnostics_stage_label_vpn_start">Этап: запуск VPN</string>
+</resources>

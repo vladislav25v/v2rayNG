@@ -5,7 +5,10 @@ import android.view.View
 import androidx.preference.CheckBoxPreference
 import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
+import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceGroup
+import androidx.preference.SwitchPreferenceCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.AppConfig.VPN
 import com.v2ray.ang.R
@@ -162,6 +165,7 @@ class SettingsActivity : BaseActivity() {
 
         override fun onStart() {
             super.onStart()
+            refreshPreferenceValuesAndSummaries()
             updateHevTunSettings(MmkvManager.decodeSettingsBool(AppConfig.PREF_USE_HEV_TUNNEL, true))
 
             // Initialize mode-dependent UI states
@@ -177,6 +181,11 @@ class SettingsActivity : BaseActivity() {
             updateFragment(MmkvManager.decodeSettingsBool(AppConfig.PREF_FRAGMENT_ENABLED, false))
 
             updateDynamicSocksPort(MmkvManager.decodeSettingsBool(AppConfig.PREF_DYNAMIC_SOCKS_PORT, false))
+        }
+
+        override fun onResume() {
+            super.onResume()
+            refreshPreferenceValuesAndSummaries()
         }
 
         private fun updateMode(value: String?) {
@@ -284,6 +293,53 @@ class SettingsActivity : BaseActivity() {
                 enableLocalProxy?.isEnabled = true
             }
             updateEnableLocalProxy(enableLocalProxy?.isChecked == true)
+        }
+
+        private fun refreshPreferenceValuesAndSummaries() {
+            fun refreshPreference(pref: Preference) {
+                when (pref) {
+                    is EditTextPreference -> {
+                        val currentValue = MmkvManager.decodeSettingsString(pref.key, pref.text)
+                        if (pref.text != currentValue) {
+                            pref.text = currentValue
+                        }
+                        pref.summary = if (pref.key == AppConfig.PREF_SOCKS_PASSWORD) {
+                            if (currentValue.isNullOrEmpty()) "" else "******"
+                        } else {
+                            currentValue.orEmpty()
+                        }
+                    }
+
+                    is ListPreference -> {
+                        val currentValue = MmkvManager.decodeSettingsString(pref.key, pref.value)
+                        if (pref.value != currentValue) {
+                            pref.value = currentValue
+                        }
+                        pref.summary = pref.entry ?: currentValue.orEmpty()
+                    }
+
+                    is CheckBoxPreference -> {
+                        pref.isChecked = MmkvManager.decodeSettingsBool(pref.key, pref.isChecked)
+                    }
+
+                    is SwitchPreferenceCompat -> {
+                        pref.isChecked = MmkvManager.decodeSettingsBool(pref.key, pref.isChecked)
+                    }
+                }
+            }
+
+            fun traverse(group: PreferenceGroup) {
+                for (i in 0 until group.preferenceCount) {
+                    val preference = group.getPreference(i)
+                    if (preference is PreferenceGroup) {
+                        traverse(preference)
+                    } else {
+                        refreshPreference(preference)
+                    }
+                }
+            }
+
+            preferenceScreen?.let { traverse(it) }
         }
     }
 
