@@ -13,9 +13,12 @@ import com.v2ray.ang.backendconfig.dto.BackendUiDto
 import com.v2ray.ang.backendconfig.model.BackendConfigError
 import com.v2ray.ang.backendconfig.model.BackendConfigErrorCode
 import com.v2ray.ang.util.JsonUtil
+import java.nio.charset.StandardCharsets
 
 class BackendConfigValidator {
     fun parse(rawJson: String): Result {
+        validateRawSize(rawJson)?.let { return Result.failure(it) }
+
         val json = JsonUtil.parseString(rawJson)
             ?: return Result.failure(
                 BackendConfigError(
@@ -58,8 +61,27 @@ class BackendConfigValidator {
         requireSettingsDefaults(dto.settingsDefaults)?.let { return Result.failure(it) }
         requireFeatures(dto.feature)?.let { return Result.failure(it) }
         validateSettingsDependencies(dto.settingsDefaults, dto.settingsOverrides)?.let { return Result.failure(it) }
+        validateLimits(dto)?.let { return Result.failure(it) }
 
         return Result.success(dto)
+    }
+
+    fun validateRawSize(rawJson: String): BackendConfigError? {
+        if (rawJson.isBlank()) {
+            return BackendConfigError(
+                BackendConfigErrorCode.PARSE_ERROR,
+                "Backend config payload is empty"
+            )
+        }
+        val sizeBytes = rawJson.toByteArray(StandardCharsets.UTF_8).size
+        if (sizeBytes > MAX_CONFIG_BYTES) {
+            return BackendConfigError(
+                BackendConfigErrorCode.CONFIG_TOO_LARGE,
+                "Backend config exceeds max size of $MAX_CONFIG_BYTES bytes",
+                "rawJson"
+            )
+        }
+        return null
     }
 
     private fun validateTopLevelKeys(root: JsonObject): BackendConfigError? {
@@ -160,6 +182,9 @@ class BackendConfigValidator {
             return BackendConfigError(BackendConfigErrorCode.INVALID_GEO_SOURCE, "Geo sourceAddress is required", "geo.sourceAddress")
         }
         val files = geo.requiredFiles.orEmpty()
+        files.forEachIndexed { index, fileName ->
+            validateGeoFileName(fileName, "geo.requiredFiles[$index]")?.let { return it }
+        }
         if (!files.contains("geoip.dat") || !files.contains("geosite.dat")) {
             return BackendConfigError(
                 BackendConfigErrorCode.INVALID_REQUIRED_GEO_FILES,
@@ -167,6 +192,92 @@ class BackendConfigValidator {
                 "geo.requiredFiles"
             )
         }
+        return null
+    }
+
+    fun validateLimits(dto: BackendConfigDto): BackendConfigError? {
+        val servers = dto.servers.orEmpty()
+        if (servers.size > MAX_SERVERS) {
+            return BackendConfigError(
+                BackendConfigErrorCode.TOO_MANY_SERVERS,
+                "Backend config contains more than $MAX_SERVERS servers",
+                "servers"
+            )
+        }
+        val enabledServers = servers.count { it.enabled == true }
+        if (enabledServers > MAX_ENABLED_SERVERS) {
+            return BackendConfigError(
+                BackendConfigErrorCode.TOO_MANY_ENABLED_SERVERS,
+                "Backend config contains more than $MAX_ENABLED_SERVERS enabled servers",
+                "servers"
+            )
+        }
+        servers.forEachIndexed { index, server ->
+            validateLength(server.id, MAX_SERVER_ID_LENGTH, "servers[$index].id")?.let { return it }
+            validateLength(server.remarks, MAX_SERVER_REMARKS_LENGTH, "servers[$index].remarks")?.let { return it }
+            validatePayloadLength(server.payload, "servers[$index].payload")?.let { return it }
+        }
+
+        dto.serverGroup?.let { group ->
+            validateLength(group.id, MAX_SERVER_GROUP_ID_LENGTH, "serverGroup.id")?.let { return it }
+            validateLength(group.remarks, MAX_SERVER_GROUP_REMARKS_LENGTH, "serverGroup.remarks")?.let { return it }
+        }
+
+        dto.ui?.let { ui ->
+            validateLength(ui.appVersionLabel, MAX_UI_LABEL_LENGTH, "ui.appVersionLabel")?.let { return it }
+            validateLength(ui.subscriptionExpiresAt, MAX_SETTING_STRING_LENGTH, "ui.subscriptionExpiresAt")?.let { return it }
+        }
+
+        dto.geo?.requiredFiles?.let { files ->
+            if (files.size > MAX_REQUIRED_GEO_FILES) {
+                return BackendConfigError(
+                    BackendConfigErrorCode.TOO_MANY_GEO_FILES,
+                    "Backend config contains more than $MAX_REQUIRED_GEO_FILES geo files",
+                    "geo.requiredFiles"
+                )
+            }
+        }
+
+        dto.settingsDefaults?.let { defaults ->
+            validateLength(defaults.vpnDns, MAX_SETTING_STRING_LENGTH, "settingsDefaults.vpnDns")?.let { return it }
+            validateLength(defaults.vpnBypassLanMode, MAX_SETTING_STRING_LENGTH, "settingsDefaults.vpnBypassLanMode")?.let { return it }
+            validateLength(defaults.vpnInterfaceAddressProfile, MAX_SETTING_STRING_LENGTH, "settingsDefaults.vpnInterfaceAddressProfile")?.let { return it }
+            validateLength(defaults.hevTunLogLevel, MAX_SETTING_STRING_LENGTH, "settingsDefaults.hevTunLogLevel")?.let { return it }
+            validateLength(defaults.hevTunRwTimeout, MAX_SETTING_STRING_LENGTH, "settingsDefaults.hevTunRwTimeout")?.let { return it }
+            validateDnsList(defaults.remoteDns, "settingsDefaults.remoteDns")?.let { return it }
+            validateDnsList(defaults.domesticDns, "settingsDefaults.domesticDns")?.let { return it }
+            validateDnsHostsList(defaults.dnsHosts, "settingsDefaults.dnsHosts")?.let { return it }
+            validateLength(defaults.coreLogLevel, MAX_SETTING_STRING_LENGTH, "settingsDefaults.coreLogLevel")?.let { return it }
+            validateLength(defaults.outboundDomainResolveMethod, MAX_SETTING_STRING_LENGTH, "settingsDefaults.outboundDomainResolveMethod")?.let { return it }
+            validateLength(defaults.muxXudpQuic, MAX_SETTING_STRING_LENGTH, "settingsDefaults.muxXudpQuic")?.let { return it }
+            validateLength(defaults.fragmentLength, MAX_SETTING_STRING_LENGTH, "settingsDefaults.fragmentLength")?.let { return it }
+            validateLength(defaults.fragmentInterval, MAX_SETTING_STRING_LENGTH, "settingsDefaults.fragmentInterval")?.let { return it }
+            validateLength(defaults.fragmentPackets, MAX_SETTING_STRING_LENGTH, "settingsDefaults.fragmentPackets")?.let { return it }
+            validateLength(defaults.delayTestUrl, MAX_SETTING_STRING_LENGTH, "settingsDefaults.delayTestUrl")?.let { return it }
+            validateLength(defaults.ipInfoUrl, MAX_SETTING_STRING_LENGTH, "settingsDefaults.ipInfoUrl")?.let { return it }
+            validateLength(defaults.mode, MAX_SETTING_STRING_LENGTH, "settingsDefaults.mode")?.let { return it }
+        }
+
+        dto.settingsOverrides?.let { overrides ->
+            validateLength(overrides.vpnDns?.value, MAX_SETTING_STRING_LENGTH, "settingsOverrides.vpnDns.value")?.let { return it }
+            validateLength(overrides.vpnBypassLanMode?.value, MAX_SETTING_STRING_LENGTH, "settingsOverrides.vpnBypassLanMode.value")?.let { return it }
+            validateLength(overrides.vpnInterfaceAddressProfile?.value, MAX_SETTING_STRING_LENGTH, "settingsOverrides.vpnInterfaceAddressProfile.value")?.let { return it }
+            validateLength(overrides.hevTunLogLevel?.value, MAX_SETTING_STRING_LENGTH, "settingsOverrides.hevTunLogLevel.value")?.let { return it }
+            validateLength(overrides.hevTunRwTimeout?.value, MAX_SETTING_STRING_LENGTH, "settingsOverrides.hevTunRwTimeout.value")?.let { return it }
+            validateDnsList(overrides.remoteDns?.value, "settingsOverrides.remoteDns.value")?.let { return it }
+            validateDnsList(overrides.domesticDns?.value, "settingsOverrides.domesticDns.value")?.let { return it }
+            validateDnsHostsList(overrides.dnsHosts?.value, "settingsOverrides.dnsHosts.value")?.let { return it }
+            validateLength(overrides.coreLogLevel?.value, MAX_SETTING_STRING_LENGTH, "settingsOverrides.coreLogLevel.value")?.let { return it }
+            validateLength(overrides.outboundDomainResolveMethod?.value, MAX_SETTING_STRING_LENGTH, "settingsOverrides.outboundDomainResolveMethod.value")?.let { return it }
+            validateLength(overrides.muxXudpQuic?.value, MAX_SETTING_STRING_LENGTH, "settingsOverrides.muxXudpQuic.value")?.let { return it }
+            validateLength(overrides.fragmentLength?.value, MAX_SETTING_STRING_LENGTH, "settingsOverrides.fragmentLength.value")?.let { return it }
+            validateLength(overrides.fragmentInterval?.value, MAX_SETTING_STRING_LENGTH, "settingsOverrides.fragmentInterval.value")?.let { return it }
+            validateLength(overrides.fragmentPackets?.value, MAX_SETTING_STRING_LENGTH, "settingsOverrides.fragmentPackets.value")?.let { return it }
+            validateLength(overrides.delayTestUrl?.value, MAX_SETTING_STRING_LENGTH, "settingsOverrides.delayTestUrl.value")?.let { return it }
+            validateLength(overrides.ipInfoUrl?.value, MAX_SETTING_STRING_LENGTH, "settingsOverrides.ipInfoUrl.value")?.let { return it }
+            validateLength(overrides.mode?.value, MAX_SETTING_STRING_LENGTH, "settingsOverrides.mode.value")?.let { return it }
+        }
+
         return null
     }
 
@@ -270,6 +381,100 @@ class BackendConfigValidator {
         )
     }
 
+    private fun validateLength(value: String?, maxLength: Int, field: String): BackendConfigError? {
+        if (value != null && value.length > maxLength) {
+            return BackendConfigError(
+                BackendConfigErrorCode.FIELD_TOO_LONG,
+                "$field exceeds max length of $maxLength characters",
+                field
+            )
+        }
+        return null
+    }
+
+    private fun validatePayloadLength(value: String?, field: String): BackendConfigError? {
+        if (value != null && value.length > MAX_SERVER_PAYLOAD_LENGTH) {
+            return BackendConfigError(
+                BackendConfigErrorCode.SERVER_PAYLOAD_TOO_LARGE,
+                "$field exceeds max length of $MAX_SERVER_PAYLOAD_LENGTH characters",
+                field
+            )
+        }
+        return null
+    }
+
+    private fun validateDnsList(values: List<String>?, field: String): BackendConfigError? {
+        if (values == null) {
+            return null
+        }
+        if (values.size > MAX_DNS_LIST_SIZE) {
+            return BackendConfigError(
+                BackendConfigErrorCode.FIELD_TOO_LONG,
+                "$field contains more than $MAX_DNS_LIST_SIZE entries",
+                field
+            )
+        }
+        values.forEachIndexed { index, value ->
+            if (value.length > MAX_DNS_ENTRY_LENGTH) {
+                return BackendConfigError(
+                    BackendConfigErrorCode.FIELD_TOO_LONG,
+                    "$field[$index] exceeds max length of $MAX_DNS_ENTRY_LENGTH characters",
+                    "$field[$index]"
+                )
+            }
+        }
+        return null
+    }
+
+    private fun validateDnsHostsList(values: List<String>?, field: String): BackendConfigError? {
+        if (values == null) {
+            return null
+        }
+        if (values.size > MAX_DNS_HOSTS_LIST_SIZE) {
+            return BackendConfigError(
+                BackendConfigErrorCode.FIELD_TOO_LONG,
+                "$field contains more than $MAX_DNS_HOSTS_LIST_SIZE entries",
+                field
+            )
+        }
+        values.forEachIndexed { index, value ->
+            if (value.length > MAX_DNS_HOSTS_ENTRY_LENGTH) {
+                return BackendConfigError(
+                    BackendConfigErrorCode.FIELD_TOO_LONG,
+                    "$field[$index] exceeds max length of $MAX_DNS_HOSTS_ENTRY_LENGTH characters",
+                    "$field[$index]"
+                )
+            }
+        }
+        return null
+    }
+
+    private fun validateGeoFileName(value: String?, field: String): BackendConfigError? {
+        val fileName = value?.trim().orEmpty()
+        if (fileName.isBlank()) {
+            return BackendConfigError(
+                BackendConfigErrorCode.INVALID_GEO_FILE_NAME,
+                "Geo file name must not be blank",
+                field
+            )
+        }
+        if (fileName.length > MAX_GEO_FILE_NAME_LENGTH) {
+            return BackendConfigError(
+                BackendConfigErrorCode.INVALID_GEO_FILE_NAME,
+                "Geo file name exceeds max length of $MAX_GEO_FILE_NAME_LENGTH characters",
+                field
+            )
+        }
+        if (fileName.contains('/') || fileName.contains('\\') || fileName.contains("..") || !SAFE_GEO_FILE_NAME.matches(fileName)) {
+            return BackendConfigError(
+                BackendConfigErrorCode.INVALID_GEO_FILE_NAME,
+                "Geo file name contains unsupported characters",
+                field
+            )
+        }
+        return null
+    }
+
     data class Result(
         val dto: BackendConfigDto? = null,
         val error: BackendConfigError? = null
@@ -281,5 +486,25 @@ class BackendConfigValidator {
 
         val isSuccess: Boolean
             get() = dto != null && error == null
+    }
+
+    companion object {
+        private const val MAX_CONFIG_BYTES = 262_144
+        private const val MAX_SERVERS = 32
+        private const val MAX_ENABLED_SERVERS = 32
+        private const val MAX_SERVER_ID_LENGTH = 64
+        private const val MAX_SERVER_REMARKS_LENGTH = 128
+        private const val MAX_SERVER_PAYLOAD_LENGTH = 16_384
+        private const val MAX_SERVER_GROUP_ID_LENGTH = 64
+        private const val MAX_SERVER_GROUP_REMARKS_LENGTH = 128
+        private const val MAX_UI_LABEL_LENGTH = 64
+        private const val MAX_REQUIRED_GEO_FILES = 8
+        private const val MAX_GEO_FILE_NAME_LENGTH = 64
+        private const val MAX_DNS_LIST_SIZE = 8
+        private const val MAX_DNS_ENTRY_LENGTH = 128
+        private const val MAX_DNS_HOSTS_LIST_SIZE = 64
+        private const val MAX_DNS_HOSTS_ENTRY_LENGTH = 256
+        private const val MAX_SETTING_STRING_LENGTH = 512
+        private val SAFE_GEO_FILE_NAME = Regex("^[A-Za-z0-9._-]+$")
     }
 }

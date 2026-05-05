@@ -55,6 +55,23 @@ Practical meaning:
 
 This policy is required to keep the app predictable for the user and to avoid silent resets after backend sync.
 
+## Validation Limits
+
+Backend config v1 must also be protected by hard client-side resource limits.
+
+These limits are defined separately in:
+
+- [docs/features/backend-config-validation-limits.md](/abs/path/C:/Users/vlad/StudioProjects/v2rayng/V2rayNG/docs/features/backend-config-validation-limits.md)
+
+That document defines:
+
+- pre-parse raw JSON size limits
+- maximum server count
+- maximum per-server payload length
+- maximum geo file count
+- safe geo file name rules
+- bounded string lengths for UI and settings fields
+
 ## Top-Level Sections
 
 The backend payload is split into these required sections:
